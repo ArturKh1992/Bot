@@ -13,7 +13,7 @@
         <string name="Name">ChairObbyServer</string>
         <token name="RunContext">0</token>
         <string name="Source"><![CDATA[-- ChairObbyServer: обычный Script в ServerScriptService
--- Обби на офисном кресле. Трассу, кресла, магазин, таблицу лидеров
+-- Обби на офисном кресле. Лобби, трассу, кресла, магазин, доску рекордов
 -- и сохранение создаёт этот скрипт. Руками в Studio ничего строить не нужно.
 
 local Players = game:GetService("Players")
@@ -25,15 +25,26 @@ local Workspace = game:GetService("Workspace")
 -- НАСТРОЙКИ
 ----------------------------------------------------------------
 local CONFIG = {
-	TrackWidth = 16,               -- ширина трассы
+	TrackWidth = 22,               -- ширина трассы
 	CheckpointReward = 5,          -- монеты за чекпоинт...
 	CheckpointRewardPerStage = 1,  -- ...плюс столько за каждый номер этапа
 	FinishReward = 200,            -- бонус за финиш
-	FinishResetDelay = 4,          -- через сколько секунд после финиша вернуть на старт
+	FinishResetDelay = 4,          -- через сколько секунд после финиша вернуть в лобби
 	SeatBelowRoot = 1.4,           -- на сколько сиденье ниже центра персонажа: больше = сиденье ниже, меньше = выше
 	SeatForward = 0,               -- сдвиг сиденья и спинки: больше = назад, меньше = вперёд
 	AutosaveSeconds = 60,
+	BoardRefreshSeconds = 60,      -- как часто обновлять доску рекордов
 	DataStoreName = "ChairObby_v1",
+	RecordsStoreName = "ChairObby_BestTimes_W1",
+}
+
+-- Миры: двери в лобби. Ready = true значит мир построен и открыт.
+local WORLDS = {
+	{ Name = "Офис", Color = Color3.fromRGB(60, 200, 90), Ready = true },
+	{ Name = "Школа", Color = Color3.fromRGB(80, 150, 255) },
+	{ Name = "Аэропорт", Color = Color3.fromRGB(255, 160, 40) },
+	{ Name = "Небоскрёб", Color = Color3.fromRGB(180, 90, 255) },
+	{ Name = "Космос", Color = Color3.fromRGB(255, 70, 120) },
 }
 
 -- Кресла: скорость (WalkSpeed) и прыжок (JumpPower). Первое бесплатное.
@@ -75,6 +86,8 @@ local function newRemote(name)
 end
 local chairRemote = newRemote("ChairAction")
 local notifyRemote = newRemote("Notify")
+local goLobbyRemote = newRemote("GoLobby")
+local openShopRemote = newRemote("OpenShop")
 
 local shopFolder = Instance.new("Folder")
 shopFolder.Name = "ChairShop"
@@ -93,11 +106,13 @@ shopFolder.Parent = ReplicatedStorage
 ----------------------------------------------------------------
 -- Общие вещи
 ----------------------------------------------------------------
-local startPad            -- площадка старта (заполняется при постройке трассы)
+local lobbySpawn          -- точка появления в лобби
+local startPad            -- площадка старта Мира 1
 local checkpointPads = {} -- [номер этапа] = площадка чекпоинта
 local TOTAL_STAGES = 0
+local boardText           -- текст на доске рекордов
 
--- В неопубликованном плейсе GetDataStore выдаёт ошибку: тогда игра работает без сохранения
+-- В неопубликованном плейсе DataStore выдаёт ошибку: тогда игра работает без сохранения
 local storeOk, store = pcall(function()
 	return DataStoreService:GetDataStore(CONFIG.DataStoreName)
 end)
@@ -107,11 +122,20 @@ if not storeOk then
 		.. " и включите Game Settings > Security > Enable Studio Access to API Services.")
 	store = nil
 end
+local recordsOk, recordsStore = pcall(function()
+	return DataStoreService:GetOrderedDataStore(CONFIG.RecordsStoreName)
+end)
+if not recordsOk then
+	recordsStore = nil
+end
+
 local DEFAULT = { Coins = 0, Wins = 0, Stage = 0, BestTime = 0 }
 
 local profiles = {}  -- [player] = данные
 local canSave = {}   -- [player] = true, если данные загрузились нормально
 local runStart = {}  -- [player] = время старта забега
+local location = {}  -- [player] = 0 (лобби) или номер мира
+local lastDoorMsg = {} -- [player] = когда последний раз показали «мир закрыт»
 
 local function fmt(n)
 	local s = tostring(math.floor(n))
@@ -153,35 +177,38 @@ local function refresh(player)
 	end
 end
 
--- Где появляться на этапе (одинаково считается на сервере и на клиенте)
-local function respawnCFrame(stage)
+local function setLocation(player, loc)
+	location[player] = loc
+	player:SetAttribute("Location", loc)
+end
+
+-- Где появляться (одинаково считается на сервере и на клиенте)
+local function respawnCFrame(loc, stage)
+	if loc == 0 then
+		local p = lobbySpawn.Position + Vector3.new(0, 4, 0)
+		return CFrame.lookAt(p, p + Vector3.new(1, 0, 0))
+	end
 	local pad = (stage > 0 and checkpointPads[stage]) or startPad
 	local top = pad.Position + Vector3.new(0, pad.Size.Y / 2 + 3.5, 0)
 	return CFrame.lookAt(top, top + Vector3.new(1, 0, 0))
 end
 
-local function teleport(player, stage)
+local function teleport(player)
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
-	char:PivotTo(respawnCFrame(stage))
+	local d = profiles[player]
+	char:PivotTo(respawnCFrame(location[player] or 0, d and d.Stage or 0))
 	hrp.AssemblyLinearVelocity = Vector3.zero
 end
 
 ----------------------------------------------------------------
--- Кресло: собирается из деталей и приваривается к персонажу
+-- Кресло: собирается из деталей. На персонаже приваривается к нему,
+-- на витрине в лобби просто стоит.
 ----------------------------------------------------------------
-local function buildChair(def, hum, hrp)
+local function buildChairModel(def, origin, seatTop, weldTo)
 	local model = Instance.new("Model")
 	model.Name = "Chair"
-
-	-- точка на полу под персонажем
-	local floorOffset = (hum.RigType == Enum.HumanoidRigType.R15) and (hum.HipHeight + hrp.Size.Y / 2) or 3
-	local origin = hrp.CFrame * CFrame.new(0, -floorOffset, 0)
-	-- сиденье ставится под таз персонажа, а ножка (газлифт) тянется до пола:
-	-- так кресло подходит и обычным, и длинноногим аватарам
-	local rootAboveFloor = floorOffset
-	local seatTop = math.max(1.2, rootAboveFloor - CONFIG.SeatBelowRoot)
 	local fz = CONFIG.SeatForward
 	local frameMat = def.FrameMaterial or Enum.Material.Metal
 	local seatMat = Enum.Material.Fabric
@@ -198,13 +225,17 @@ local function buildChair(def, hum, hrp)
 		p.CanCollide = false
 		p.CanTouch = false
 		p.CanQuery = false
-		p.Massless = true
-		p.Anchored = false
 		p.CFrame = origin * cf
-		local w = Instance.new("WeldConstraint")
-		w.Part0 = hrp
-		w.Part1 = p
-		w.Parent = p
+		if weldTo then
+			p.Anchored = false
+			p.Massless = true
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = weldTo
+			w.Part1 = p
+			w.Parent = p
+		else
+			p.Anchored = true
+		end
 		p.Parent = model
 		return p
 	end
@@ -257,6 +288,15 @@ local function buildChair(def, hum, hrp)
 	return model
 end
 
+-- Кресло на персонаже: сиденье под тазом, ножка тянется до пола,
+-- поэтому кресло подходит и обычным, и длинноногим аватарам
+local function buildChair(def, hum, hrp)
+	local floorOffset = (hum.RigType == Enum.HumanoidRigType.R15) and (hum.HipHeight + hrp.Size.Y / 2) or 3
+	local origin = hrp.CFrame * CFrame.new(0, -floorOffset, 0)
+	local seatTop = math.max(1.2, floorOffset - CONFIG.SeatBelowRoot)
+	return buildChairModel(def, origin, seatTop, hrp)
+end
+
 local function applyChair(player)
 	local d = profiles[player]
 	local char = player.Character
@@ -278,23 +318,102 @@ local function applyChair(player)
 end
 
 ----------------------------------------------------------------
--- Чекпоинты, старт и финиш
+-- Доска рекордов (общая для всех серверов, работает после публикации)
+----------------------------------------------------------------
+local nameCache = {}
+local function nameOf(userId)
+	if nameCache[userId] then
+		return nameCache[userId]
+	end
+	local ok, name = pcall(function()
+		return Players:GetNameFromUserIdAsync(userId)
+	end)
+	if ok and name then
+		nameCache[userId] = name
+		return name
+	end
+	return "Игрок " .. userId
+end
+
+local function refreshBoard()
+	if not boardText then return end
+	if not recordsStore then
+		boardText.Text = "Рекорды появятся после публикации игры"
+		return
+	end
+	local ok, pages = pcall(function()
+		return recordsStore:GetSortedAsync(true, 10) -- true: меньшее время выше
+	end)
+	if not ok then
+		boardText.Text = "Не удалось загрузить рекорды, попробуем позже"
+		return
+	end
+	local lines = {}
+	for rank, entry in ipairs(pages:GetCurrentPage()) do
+		local userId = tonumber(entry.key)
+		local name = userId and nameOf(userId) or "?"
+		table.insert(lines, string.format("%d.  %s  —  %s", rank, name, formatTime(entry.value / 100)))
+	end
+	boardText.Text = #lines > 0 and table.concat(lines, "\n") or "Пока никто не доехал до финиша. Будь первым!"
+end
+
+local function submitRecord(player, t)
+	if not recordsStore then return end
+	task.spawn(function()
+		local ok, err = pcall(function()
+			recordsStore:SetAsync(tostring(player.UserId), math.floor(t * 100))
+		end)
+		if not ok then
+			warn("Не удалось записать рекорд: " .. tostring(err))
+		end
+		refreshBoard()
+	end)
+end
+
+----------------------------------------------------------------
+-- Лобби, миры, чекпоинты, финиш
 ----------------------------------------------------------------
 local function playerFromHit(hit)
 	local model = hit:FindFirstAncestorOfClass("Model")
 	return model and Players:GetPlayerFromCharacter(model)
 end
 
+local function goLobby(player)
+	setLocation(player, 0)
+	runStart[player] = nil -- вышел из мира: время этого забега не считается
+	player:SetAttribute("RunStart", nil)
+	teleport(player)
+end
+
+local function enterWorld(player, worldId)
+	local d = profiles[player]
+	if not d or location[player] ~= 0 then return end
+	local world = WORLDS[worldId]
+	if not world.Ready then
+		local now = os.clock()
+		if not lastDoorMsg[player] or now - lastDoorMsg[player] > 3 then
+			lastDoorMsg[player] = now
+			notify(player, string.format("Мир %d «%s» скоро откроется!", worldId, world.Name), "bad")
+		end
+		return
+	end
+	setLocation(player, worldId)
+	teleport(player)
+	if d.Stage > 0 then
+		notify(player, string.format("Продолжаем с чекпоинта %d", d.Stage), "good")
+	end
+end
+
 local function onStartGate(player)
 	local d = profiles[player]
-	if not d or d.Stage ~= 0 or runStart[player] then return end
+	if not d or location[player] ~= 1 or d.Stage ~= 0 or runStart[player] then return end
 	runStart[player] = Workspace:GetServerTimeNow()
 	player:SetAttribute("RunStart", runStart[player])
 end
 
 local function onCheckpoint(player, i)
 	local d = profiles[player]
-	if not d or i ~= d.Stage + 1 then return end -- только следующий по порядку
+	if not d or location[player] ~= 1 or i ~= d.Stage + 1 then return end -- только следующий по порядку
 
 	d.Stage = i
 	local reward = CONFIG.CheckpointReward + CONFIG.CheckpointRewardPerStage * i
@@ -320,6 +439,7 @@ local function onCheckpoint(player, i)
 		local isRecord = d.BestTime <= 0 or t < d.BestTime
 		if isRecord then
 			d.BestTime = t
+			submitRecord(player, t)
 		end
 		msg = string.format("ФИНИШ! %s%s   +%s монет", formatTime(t), isRecord and " НОВЫЙ РЕКОРД!" or "", fmt(total))
 	else
@@ -333,13 +453,13 @@ local function onCheckpoint(player, i)
 		if prof and prof.Stage == TOTAL_STAGES then
 			prof.Stage = 0
 			refresh(player)
-			teleport(player, 0)
+			goLobby(player)
 		end
 	end)
 end
 
 ----------------------------------------------------------------
--- ПОСТРОЙКА ТРАССЫ
+-- ПОСТРОЙКА МИРА
 ----------------------------------------------------------------
 for _, child in ipairs(Workspace:GetChildren()) do
 	if child.Name == "Baseplate" or child:IsA("SpawnLocation") then
@@ -347,6 +467,8 @@ for _, child in ipairs(Workspace:GetChildren()) do
 	end
 end
 
+local lobby = Instance.new("Folder")
+lobby.Name = "Lobby"
 local course = Instance.new("Folder")
 course.Name = "Course"
 local hazards = Instance.new("Folder")
@@ -370,6 +492,11 @@ local COLORS = {
 	checkpoint = Color3.fromRGB(60, 200, 90),
 	finish = Color3.fromRGB(255, 200, 40),
 	lobby = Color3.fromRGB(200, 200, 205),
+	lobbyFloor = Color3.fromRGB(225, 225, 230),
+	glass = Color3.fromRGB(170, 210, 255),
+	gold = Color3.fromRGB(255, 200, 50),
+	dark = Color3.fromRGB(35, 35, 45),
+	plant = Color3.fromRGB(60, 160, 70),
 }
 
 local function newPart(props, parent)
@@ -390,9 +517,10 @@ local function hazard(props)
 	return p
 end
 
-local function label(parent, text, color, offsetY)
+-- Надпись над деталью; размер в studs, поэтому вдали она уменьшается
+local function label(parent, text, color, offsetY, width, height)
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromScale(8, 2) -- размер в studs: вдали надпись становится меньше и не закрывает экран
+	gui.Size = UDim2.fromScale(width or 8, height or 2)
 	gui.StudsOffset = Vector3.new(0, offsetY or 7, 0)
 	gui.MaxDistance = 120
 	gui.Parent = parent
@@ -405,8 +533,271 @@ local function label(parent, text, color, offsetY)
 	t.TextStrokeTransparency = 0
 	t.Text = text
 	t.Parent = gui
+	return t
 end
 
+-- Надпись на грани детали (вывеска)
+local function sign(part, face, text, color)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = face
+	gui.Parent = part
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.TextScaled = true
+	t.Font = Enum.Font.GothamBlack
+	t.TextColor3 = color or Color3.new(1, 1, 1)
+	t.TextStrokeTransparency = 0
+	t.Text = text
+	t.Parent = gui
+	return t
+end
+
+----------------------------------------------------------------
+-- ЛОББИ: двери в миры, витрина кресел, доска рекордов
+----------------------------------------------------------------
+-- Лобби стоит отдельно от трассы: из него в мир можно попасть только через дверь
+local LOBBY_X1, LOBBY_X2 = -230, -90   -- от задней стены до стены с дверями
+local LOBBY_Z1, LOBBY_Z2 = -60, 100    -- от витрины кресел до правого края
+local lobbyCX, lobbyCZ = (LOBBY_X1 + LOBBY_X2) / 2, (LOBBY_Z1 + LOBBY_Z2) / 2
+local lobbyLX, lobbyLZ = LOBBY_X2 - LOBBY_X1, LOBBY_Z2 - LOBBY_Z1
+
+newPart({
+	Name = "LobbyFloor",
+	Size = Vector3.new(lobbyLX, 2, lobbyLZ),
+	CFrame = CFrame.new(lobbyCX, -1, lobbyCZ),
+	Color = COLORS.lobbyFloor,
+	Material = Enum.Material.Marble,
+}, lobby)
+
+-- стеклянное ограждение, чтобы никто не упал
+local RAIL_H = 9
+for _, r in ipairs({
+	{ Vector3.new(1, RAIL_H, lobbyLZ), Vector3.new(LOBBY_X1, RAIL_H / 2, lobbyCZ) },
+	{ Vector3.new(1, RAIL_H, lobbyLZ), Vector3.new(LOBBY_X2, RAIL_H / 2, lobbyCZ) },
+	{ Vector3.new(lobbyLX, RAIL_H, 1), Vector3.new(lobbyCX, RAIL_H / 2, LOBBY_Z1) },
+	{ Vector3.new(lobbyLX, RAIL_H, 1), Vector3.new(lobbyCX, RAIL_H / 2, LOBBY_Z2) },
+}) do
+	newPart({
+		Name = "Railing",
+		Size = r[1],
+		CFrame = CFrame.new(r[2]),
+		Color = COLORS.glass,
+		Material = Enum.Material.Glass,
+		Transparency = 0.7,
+	}, lobby)
+end
+
+lobbySpawn = Instance.new("SpawnLocation")
+lobbySpawn.Name = "LobbySpawn"
+lobbySpawn.Anchored = true
+lobbySpawn.Size = Vector3.new(10, 1, 10)
+lobbySpawn.CFrame = CFrame.new(LOBBY_X1 + 15, 0.5, 0) * CFrame.Angles(0, -math.pi / 2, 0) -- лицом к дверям
+lobbySpawn.Neutral = true
+lobbySpawn.Duration = 0
+lobbySpawn.Parent = lobby
+
+-- Двери в миры вдоль передней стены
+local DOOR_X = LOBBY_X2 - 6
+local DOOR_SPACING = 22
+for i, world in ipairs(WORLDS) do
+	local z = (i - 1) * DOOR_SPACING
+	local doorFolder = Instance.new("Model")
+	doorFolder.Name = "WorldDoor" .. i
+	doorFolder.Parent = lobby
+
+	for _, s in ipairs({ -1, 1 }) do
+		newPart({
+			Name = "Pillar",
+			Size = Vector3.new(2, 15, 2),
+			CFrame = CFrame.new(DOOR_X, 7.5, z + s * 6.5),
+			Color = world.Color,
+			Material = Enum.Material.SmoothPlastic,
+		}, doorFolder)
+	end
+	newPart({
+		Name = "Beam",
+		Size = Vector3.new(2, 2.5, 15),
+		CFrame = CFrame.new(DOOR_X, 16.25, z),
+		Color = world.Color,
+		Material = Enum.Material.SmoothPlastic,
+	}, doorFolder)
+	local signPart = newPart({
+		Name = "Sign",
+		Size = Vector3.new(1, 5, 15),
+		CFrame = CFrame.new(DOOR_X, 20, z),
+		Color = COLORS.dark,
+		Material = Enum.Material.SmoothPlastic,
+	}, doorFolder)
+	sign(signPart, Enum.NormalId.Left,
+		string.format("МИР %d\n%s", i, world.Ready and world.Name or (world.Name .. " · СКОРО")),
+		world.Ready and Color3.new(1, 1, 1) or Color3.fromRGB(200, 200, 210))
+
+	local portal = newPart({
+		Name = "Portal",
+		Size = Vector3.new(0.6, 14, 11),
+		CFrame = CFrame.new(DOOR_X, 7, z),
+		Color = world.Color,
+		Material = world.Ready and Enum.Material.Neon or Enum.Material.SmoothPlastic,
+		Transparency = world.Ready and 0.35 or 0,
+		CanCollide = not world.Ready, -- закрытая дверь твёрдая
+	}, doorFolder)
+	portal.Touched:Connect(function(hit)
+		local plr = playerFromHit(hit)
+		if plr then
+			enterWorld(plr, i)
+		end
+	end)
+
+	if not world.Ready then
+		-- большой навесной замок на двери
+		local lx = DOOR_X - 0.6
+		newPart({
+			Name = "LockBody",
+			Size = Vector3.new(0.8, 2.6, 3.2),
+			CFrame = CFrame.new(lx, 6, z),
+			Color = COLORS.gold,
+			Material = Enum.Material.Metal,
+		}, doorFolder)
+		for _, s in ipairs({ -1, 1 }) do
+			newPart({
+				Name = "Shackle",
+				Size = Vector3.new(0.5, 1.6, 0.5),
+				CFrame = CFrame.new(lx, 8, z + s * 1.05),
+				Color = COLORS.metal,
+				Material = Enum.Material.Metal,
+			}, doorFolder)
+		end
+		newPart({
+			Name = "ShackleTop",
+			Size = Vector3.new(0.5, 0.5, 2.6),
+			CFrame = CFrame.new(lx, 8.8, z),
+			Color = COLORS.metal,
+			Material = Enum.Material.Metal,
+		}, doorFolder)
+		newPart({
+			Name = "Keyhole",
+			Size = Vector3.new(0.2, 0.8, 0.4),
+			CFrame = CFrame.new(lx - 0.45, 5.7, z),
+			Color = COLORS.dark,
+			Material = Enum.Material.SmoothPlastic,
+		}, doorFolder)
+	end
+end
+
+-- Зелёная дорожка от точки появления к двери Мира 1
+newPart({
+	Name = "Path",
+	Size = Vector3.new(DOOR_X - (LOBBY_X1 + 15) - 2, 0.1, 8),
+	CFrame = CFrame.new(((LOBBY_X1 + 15) + DOOR_X) / 2 - 1, 0.05, 0),
+	Color = COLORS.checkpoint,
+	Material = Enum.Material.SmoothPlastic,
+	CanCollide = false,
+}, lobby)
+
+-- Витрина кресел вдоль левой стены
+local SHOWROOM_Z = LOBBY_Z1 + 12
+local shopSign = newPart({
+	Name = "ShopSign",
+	Size = Vector3.new(60, 6, 1),
+	CFrame = CFrame.new(lobbyCX, 13, LOBBY_Z1 + 2),
+	Color = COLORS.dark,
+	Material = Enum.Material.SmoothPlastic,
+}, lobby)
+sign(shopSign, Enum.NormalId.Back, "МАГАЗИН КРЕСЕЛ", COLORS.gold)
+
+for i, def in ipairs(CHAIRS) do
+	local x = lobbyCX + (i - (#CHAIRS + 1) / 2) * 16
+	local pedestal = newPart({
+		Name = "Pedestal",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(1, 7, 7),
+		CFrame = CFrame.new(x, 0.5, SHOWROOM_Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = def.Price == 0 and COLORS.lobby or COLORS.dark,
+		Material = Enum.Material.SmoothPlastic,
+	}, lobby)
+	-- кресло смотрит в центр лобби
+	local origin = CFrame.new(x, 1, SHOWROOM_Z) * CFrame.Angles(0, math.pi, 0)
+	local chair = buildChairModel(def, origin, 1.8, nil)
+	chair.Name = "Display_" .. def.Id
+	chair.Parent = lobby
+
+	local priceText = def.Price == 0 and "Бесплатно" or (fmt(def.Price) .. " монет")
+	label(pedestal, string.format("%s\n%s\nСкорость %d · Прыжок %d", def.Name, priceText, def.Speed, def.Jump),
+		def.Price == 0 and Color3.new(1, 1, 1) or COLORS.gold, 8, 9, 3.5)
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Открыть магазин"
+	prompt.ObjectText = def.Name
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = pedestal
+	prompt.Triggered:Connect(function(plr)
+		openShopRemote:FireClient(plr)
+	end)
+end
+
+-- Доска рекордов в левом переднем углу
+local board = newPart({
+	Name = "RecordsBoard",
+	Size = Vector3.new(1, 15, 28),
+	CFrame = CFrame.new(LOBBY_X2 - 3, 9.5, LOBBY_Z1 + 30),
+	Color = COLORS.dark,
+	Material = Enum.Material.SmoothPlastic,
+}, lobby)
+do
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Left -- смотрит на игроков в лобби
+	gui.Parent = board
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromScale(1, 0.17)
+	title.BackgroundTransparency = 1
+	title.TextScaled = true
+	title.Font = Enum.Font.GothamBlack
+	title.TextColor3 = COLORS.gold
+	title.Text = "ЛУЧШЕЕ ВРЕМЯ · МИР 1"
+	title.Parent = gui
+	boardText = Instance.new("TextLabel")
+	boardText.Size = UDim2.fromScale(0.9, 0.78)
+	boardText.Position = UDim2.fromScale(0.05, 0.2)
+	boardText.BackgroundTransparency = 1
+	boardText.TextScaled = true
+	boardText.Font = Enum.Font.GothamBold
+	boardText.TextColor3 = Color3.new(1, 1, 1)
+	boardText.TextXAlignment = Enum.TextXAlignment.Left
+	boardText.TextYAlignment = Enum.TextYAlignment.Top
+	boardText.Text = "Загрузка..."
+	boardText.Parent = gui
+end
+
+-- Растения по углам
+for _, pos in ipairs({
+	Vector3.new(LOBBY_X1 + 5, 0, LOBBY_Z1 + 5),
+	Vector3.new(LOBBY_X1 + 5, 0, LOBBY_Z2 - 5),
+	Vector3.new(lobbyCX, 0, LOBBY_Z2 - 5),
+}) do
+	newPart({
+		Name = "Pot",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(3, 3, 3),
+		CFrame = CFrame.new(pos + Vector3.new(0, 1.5, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = Color3.fromRGB(150, 85, 50),
+		Material = Enum.Material.SmoothPlastic,
+	}, lobby)
+	newPart({
+		Name = "Leaves",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(5, 5, 5),
+		CFrame = CFrame.new(pos + Vector3.new(0, 5, 0)),
+		Color = COLORS.plant,
+		Material = Enum.Material.Grass,
+	}, lobby)
+end
+
+----------------------------------------------------------------
+-- МИР 1: ОФИС
+----------------------------------------------------------------
 -- «курсор»: где начинается следующий кусок трассы и на какой высоте пол
 local cx, cy = 0, 0
 local buildingStage = 1
@@ -597,23 +988,14 @@ local function checkpointPad(i, isFinish)
 	return pad
 end
 
--- Лобби и старт
+-- Старт Мира 1
 startPad = newPart({
 	Name = "StartPad",
-	Size = Vector3.new(40, 2, 30),
+	Size = Vector3.new(40, 2, W + 12),
 	CFrame = CFrame.new(-20, -1, 0),
 	Color = COLORS.lobby,
 	Material = Enum.Material.SmoothPlastic,
 })
-
-local spawnPoint = Instance.new("SpawnLocation")
-spawnPoint.Name = "Spawn"
-spawnPoint.Anchored = true
-spawnPoint.Size = Vector3.new(8, 1, 8)
-spawnPoint.CFrame = CFrame.new(-28, 0.5, 0) * CFrame.Angles(0, -math.pi / 2, 0) -- лицом вдоль трассы
-spawnPoint.Neutral = true
-spawnPoint.Duration = 0
-spawnPoint.Parent = course
 
 -- арка «СТАРТ»
 for _, s in ipairs({ -1, 1 }) do
@@ -632,18 +1014,7 @@ local archTop = newPart({
 	Color = COLORS.checkpoint,
 	Material = Enum.Material.SmoothPlastic,
 }, decor)
-local archGui = Instance.new("SurfaceGui")
-archGui.Face = Enum.NormalId.Left -- смотрит на игрока в лобби
-archGui.Parent = archTop
-local archText = Instance.new("TextLabel")
-archText.Size = UDim2.fromScale(1, 1)
-archText.BackgroundTransparency = 1
-archText.TextScaled = true
-archText.Font = Enum.Font.GothamBlack
-archText.TextColor3 = Color3.new(1, 1, 1)
-archText.TextStrokeTransparency = 0
-archText.Text = "МИР 1 · ОФИС"
-archText.Parent = archGui
+sign(archTop, Enum.NormalId.Left, "МИР 1 · ОФИС · СТАРТ")
 
 local startTrigger = newPart({
 	Name = "StartTrigger",
@@ -662,27 +1033,30 @@ end)
 
 -- ЭТАПЫ. Каждая строка: что стоит на этапе; в конце каждого этапа ставится чекпоинт,
 -- в конце последнего — финиш. Можно менять, добавлять и переставлять строки.
+-- gaps(сколько столов, промежуток, длина стола), stairs(сколько, промежуток, подъём, длина),
+-- spinner(длина, скорость, сдвиг), sliders(длина, сколько, период), lasers(длина, сколько, период),
+-- puddles(длина, сколько), plank(длина, ширина), straight(длина)
 local STAGES = {
-	function() straight(20); gaps(2, 4, 12) end,                          -- 1
-	function() puddles(48, 3) end,                                         -- 2
-	function() gaps(3, 5, 10) end,                                         -- 3
-	function() spinner(30, 90, 0) end,                                     -- 4
-	function() stairs(4, 3, 3, 10) end,                                    -- 5
-	function() sliders(45, 2, 3) end,                                      -- 6
-	function() lasers(40, 2, 2.4) end,                                     -- 7
-	function() gaps(4, 5.5, 8) end,                                        -- 8
-	function() spinner(30, 110, 0); spinner(30, -110, 90) end,             -- 9
-	function() plank(40, 5) end,                                           -- 10
-	function() sliders(55, 3, 2.6) end,                                    -- 11
-	function() stairs(5, 4, 3.5, 8) end,                                   -- 12
-	function() lasers(55, 3, 2.2) end,                                     -- 13
-	function() puddles(60, 5) end,                                         -- 14
-	function() gaps(5, 6, 7) end,                                          -- 15
-	function() spinner(30, 130, 0); straight(6); spinner(30, 130, 45) end, -- 16
-	function() plank(50, 4) end,                                           -- 17
-	function() lasers(30, 1, 2); sliders(40, 2, 2.2) end,                  -- 18
-	function() stairs(3, 4, 3, 7); gaps(3, 6, 7) end,                      -- 19
-	function() spinner(30, 140, 0); lasers(30, 2, 2); gaps(2, 6, 8) end,   -- 20 (финиш)
+	function() straight(20); gaps(2, 4.5, 12) end,                         -- 1
+	function() puddles(50, 4) end,                                         -- 2
+	function() gaps(3, 5.5, 10) end,                                       -- 3
+	function() spinner(30, 110, 0) end,                                    -- 4
+	function() stairs(4, 3.5, 3.5, 9) end,                                 -- 5
+	function() sliders(50, 3, 2.6) end,                                    -- 6
+	function() lasers(40, 2, 2.0) end,                                     -- 7
+	function() gaps(4, 6.5, 7) end,                                        -- 8
+	function() spinner(30, 130, 0); spinner(30, -130, 90) end,             -- 9
+	function() plank(40, 4) end,                                           -- 10
+	function() sliders(60, 4, 2.2) end,                                    -- 11
+	function() stairs(5, 4, 4, 7) end,                                     -- 12
+	function() lasers(55, 3, 1.8) end,                                     -- 13
+	function() puddles(70, 7) end,                                         -- 14
+	function() gaps(5, 7, 6) end,                                          -- 15
+	function() spinner(30, 150, 0); straight(6); spinner(30, 150, 45) end, -- 16
+	function() plank(50, 3.5) end,                                         -- 17
+	function() lasers(30, 1, 1.7); sliders(45, 3, 2) end,                  -- 18
+	function() stairs(3, 4, 3.5, 6); gaps(3, 7, 6) end,                    -- 19
+	function() spinner(30, 160, 0); lasers(30, 2, 1.7); gaps(2, 7, 7) end, -- 20 (финиш)
 }
 
 for i, build in ipairs(STAGES) do
@@ -692,7 +1066,17 @@ for i, build in ipairs(STAGES) do
 end
 TOTAL_STAGES = #STAGES
 course:SetAttribute("TotalStages", TOTAL_STAGES)
-course.Parent = Workspace -- вся трасса появляется разом
+
+-- всё появляется разом
+lobby.Parent = Workspace
+course.Parent = Workspace
+
+task.spawn(function()
+	while true do
+		refreshBoard()
+		task.wait(CONFIG.BoardRefreshSeconds)
+	end
+end)
 
 ----------------------------------------------------------------
 -- Игроки: загрузка, сохранение, персонаж
@@ -707,10 +1091,11 @@ local function onCharacterAdded(player, char)
 	task.wait(0.1)
 	if player.Character ~= char then return end
 
-	local d = profiles[player]
-	if d then
+	if profiles[player] then
 		applyChair(player)
-		teleport(player, d.Stage)
+		if (location[player] or 0) ~= 0 then
+			teleport(player) -- в мире: обратно на чекпоинт; в лобби появится на точке появления
+		end
 	end
 
 	-- рост персонажа может поменяться после загрузки внешности: пересобираем кресло
@@ -731,6 +1116,8 @@ local function onJoin(player)
 	winsValue.Name = "Кубки"
 	winsValue.Parent = ls
 	ls.Parent = player
+
+	setLocation(player, 0) -- каждый вход начинается в лобби
 
 	player.CharacterAdded:Connect(function(char)
 		onCharacterAdded(player, char)
@@ -779,7 +1166,6 @@ local function onJoin(player)
 	refresh(player)
 	if player.Character then
 		applyChair(player)
-		teleport(player, data.Stage)
 	end
 end
 
@@ -804,6 +1190,8 @@ Players.PlayerRemoving:Connect(function(player)
 	profiles[player] = nil
 	canSave[player] = nil
 	runStart[player] = nil
+	location[player] = nil
+	lastDoorMsg[player] = nil
 end)
 
 game:BindToClose(function()
@@ -830,8 +1218,14 @@ task.spawn(function()
 end)
 
 ----------------------------------------------------------------
--- Магазин кресел
+-- Кнопка «В лобби» и магазин кресел
 ----------------------------------------------------------------
+goLobbyRemote.OnServerEvent:Connect(function(player)
+	if profiles[player] and (location[player] or 0) ~= 0 then
+		goLobby(player)
+	end
+end)
+
 chairRemote.OnServerEvent:Connect(function(player, action, id)
 	local d = profiles[player]
 	if not d or type(id) ~= "string" then return end
@@ -889,11 +1283,15 @@ local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local chairRemote = remotes:WaitForChild("ChairAction")
 local notifyRemote = remotes:WaitForChild("Notify")
+local goLobbyRemote = remotes:WaitForChild("GoLobby")
+local openShopRemote = remotes:WaitForChild("OpenShop")
 local shopFolder = ReplicatedStorage:WaitForChild("ChairShop")
 local course = Workspace:WaitForChild("Course")
 local hazardsFolder = course:WaitForChild("Hazards")
 local checkpointsFolder = course:WaitForChild("Checkpoints")
 local startPad = course:WaitForChild("StartPad")
+local lobby = Workspace:WaitForChild("Lobby")
+local lobbySpawn = lobby:WaitForChild("LobbySpawn")
 
 local TOTAL = course:GetAttribute("TotalStages") or #checkpointsFolder:GetChildren()
 
@@ -920,7 +1318,15 @@ local function currentStage()
 	return player:GetAttribute("Stage") or 0
 end
 
-local function respawnCFrame(stage)
+local function currentLocation()
+	return player:GetAttribute("Location") or 0 -- 0 = лобби, 1 = Мир 1
+end
+
+local function respawnCFrame(loc, stage)
+	if loc == 0 then
+		local p = lobbySpawn.Position + Vector3.new(0, 4, 0)
+		return CFrame.lookAt(p, p + Vector3.new(1, 0, 0))
+	end
 	local pad = (stage > 0 and checkpointsFolder:FindFirstChild("Checkpoint" .. stage)) or startPad
 	local top = pad.Position + Vector3.new(0, pad.Size.Y / 2 + 3.5, 0)
 	return CFrame.lookAt(top, top + Vector3.new(1, 0, 0))
@@ -1026,6 +1432,7 @@ local function sideButton(y, text, color)
 end
 local shopButton = sideButton(-76, "Кресла", Color3.fromRGB(60, 110, 220))
 local checkpointButton = sideButton(-18, "К чекпоинту", Color3.fromRGB(120, 120, 135))
+local lobbyButton = sideButton(40, "В лобби", Color3.fromRGB(200, 120, 40))
 
 -- Сообщения (чекпоинт, финиш, покупка)
 local noteLabel = make("TextLabel", {
@@ -1196,6 +1603,12 @@ updateShop()
 shopButton.Activated:Connect(function()
 	shopFrame.Visible = not shopFrame.Visible
 end)
+openShopRemote.OnClientEvent:Connect(function()
+	shopFrame.Visible = true
+end)
+lobbyButton.Activated:Connect(function()
+	goLobbyRemote:FireServer()
+end)
 closeButton.Activated:Connect(function()
 	shopFrame.Visible = false
 end)
@@ -1223,12 +1636,17 @@ end)
 -- Обновление надписей каждый кадр
 RunService.Heartbeat:Connect(function()
 	local stage = currentStage()
+	local inLobby = currentLocation() == 0
 	local pct = TOTAL > 0 and math.clamp(stage / TOTAL, 0, 1) or 0
 	progressFill.Size = UDim2.fromScale(pct, 1)
-	progressText.Text = string.format("Этап %d / %d   ·   %d%%", stage, TOTAL, math.floor(pct * 100))
+	progressText.Text = string.format("Мир 1 · Этап %d / %d · %d%%", stage, TOTAL, math.floor(pct * 100))
+	checkpointButton.Visible = not inLobby
+	lobbyButton.Visible = not inLobby
 
 	local started = player:GetAttribute("RunStart")
-	if started then
+	if inLobby then
+		timerLabel.Text = "Лобби · выбери мир"
+	elseif started then
 		timerLabel.Text = formatTime(Workspace:GetServerTimeNow() - started)
 	elseif stage == 0 then
 		timerLabel.Text = "0:00.00"
@@ -1314,7 +1732,7 @@ local function respawn()
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
 	respawning = true
-	char:PivotTo(respawnCFrame(currentStage()))
+	char:PivotTo(respawnCFrame(currentLocation(), currentStage()))
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
 	flash()
@@ -1332,7 +1750,7 @@ RunService.Heartbeat:Connect(function()
 	if not hrp then return end
 
 	-- упал вниз (проверяем, что именно падает, а не стоит после телепорта)
-	local cp = respawnCFrame(currentStage())
+	local cp = respawnCFrame(currentLocation(), currentStage())
 	if hrp.Position.Y < cp.Position.Y - SETTINGS.FallDepth and hrp.AssemblyLinearVelocity.Y < -5 then
 		respawn()
 		return

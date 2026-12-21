@@ -15,11 +15,15 @@ local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local chairRemote = remotes:WaitForChild("ChairAction")
 local notifyRemote = remotes:WaitForChild("Notify")
+local goLobbyRemote = remotes:WaitForChild("GoLobby")
+local openShopRemote = remotes:WaitForChild("OpenShop")
 local shopFolder = ReplicatedStorage:WaitForChild("ChairShop")
 local course = Workspace:WaitForChild("Course")
 local hazardsFolder = course:WaitForChild("Hazards")
 local checkpointsFolder = course:WaitForChild("Checkpoints")
 local startPad = course:WaitForChild("StartPad")
+local lobby = Workspace:WaitForChild("Lobby")
+local lobbySpawn = lobby:WaitForChild("LobbySpawn")
 
 local TOTAL = course:GetAttribute("TotalStages") or #checkpointsFolder:GetChildren()
 
@@ -46,7 +50,15 @@ local function currentStage()
 	return player:GetAttribute("Stage") or 0
 end
 
-local function respawnCFrame(stage)
+local function currentLocation()
+	return player:GetAttribute("Location") or 0 -- 0 = лобби, 1 = Мир 1
+end
+
+local function respawnCFrame(loc, stage)
+	if loc == 0 then
+		local p = lobbySpawn.Position + Vector3.new(0, 4, 0)
+		return CFrame.lookAt(p, p + Vector3.new(1, 0, 0))
+	end
 	local pad = (stage > 0 and checkpointsFolder:FindFirstChild("Checkpoint" .. stage)) or startPad
 	local top = pad.Position + Vector3.new(0, pad.Size.Y / 2 + 3.5, 0)
 	return CFrame.lookAt(top, top + Vector3.new(1, 0, 0))
@@ -152,6 +164,7 @@ local function sideButton(y, text, color)
 end
 local shopButton = sideButton(-76, "Кресла", Color3.fromRGB(60, 110, 220))
 local checkpointButton = sideButton(-18, "К чекпоинту", Color3.fromRGB(120, 120, 135))
+local lobbyButton = sideButton(40, "В лобби", Color3.fromRGB(200, 120, 40))
 
 -- Сообщения (чекпоинт, финиш, покупка)
 local noteLabel = make("TextLabel", {
@@ -322,6 +335,12 @@ updateShop()
 shopButton.Activated:Connect(function()
 	shopFrame.Visible = not shopFrame.Visible
 end)
+openShopRemote.OnClientEvent:Connect(function()
+	shopFrame.Visible = true
+end)
+lobbyButton.Activated:Connect(function()
+	goLobbyRemote:FireServer()
+end)
 closeButton.Activated:Connect(function()
 	shopFrame.Visible = false
 end)
@@ -349,12 +368,17 @@ end)
 -- Обновление надписей каждый кадр
 RunService.Heartbeat:Connect(function()
 	local stage = currentStage()
+	local inLobby = currentLocation() == 0
 	local pct = TOTAL > 0 and math.clamp(stage / TOTAL, 0, 1) or 0
 	progressFill.Size = UDim2.fromScale(pct, 1)
-	progressText.Text = string.format("Этап %d / %d   ·   %d%%", stage, TOTAL, math.floor(pct * 100))
+	progressText.Text = string.format("Мир 1 · Этап %d / %d · %d%%", stage, TOTAL, math.floor(pct * 100))
+	checkpointButton.Visible = not inLobby
+	lobbyButton.Visible = not inLobby
 
 	local started = player:GetAttribute("RunStart")
-	if started then
+	if inLobby then
+		timerLabel.Text = "Лобби · выбери мир"
+	elseif started then
 		timerLabel.Text = formatTime(Workspace:GetServerTimeNow() - started)
 	elseif stage == 0 then
 		timerLabel.Text = "0:00.00"
@@ -440,7 +464,7 @@ local function respawn()
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
 	respawning = true
-	char:PivotTo(respawnCFrame(currentStage()))
+	char:PivotTo(respawnCFrame(currentLocation(), currentStage()))
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
 	flash()
@@ -458,7 +482,7 @@ RunService.Heartbeat:Connect(function()
 	if not hrp then return end
 
 	-- упал вниз (проверяем, что именно падает, а не стоит после телепорта)
-	local cp = respawnCFrame(currentStage())
+	local cp = respawnCFrame(currentLocation(), currentStage())
 	if hrp.Position.Y < cp.Position.Y - SETTINGS.FallDepth and hrp.AssemblyLinearVelocity.Y < -5 then
 		respawn()
 		return
