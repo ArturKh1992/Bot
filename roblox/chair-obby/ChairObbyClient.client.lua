@@ -164,7 +164,26 @@ local function sideButton(y, text, color)
 	return b
 end
 local shopButton = sideButton(-76, "Кресла", Color3.fromRGB(60, 110, 220))
-local musicButton = sideButton(-18, "Музыка: вкл", Color3.fromRGB(150, 80, 210))
+-- Музыка: кнопка вкл/выкл и громкость «−» / «+» в одном ряду
+local MUSIC_COLOR = Color3.fromRGB(150, 80, 210)
+local musicButton = sideButton(-18, "Музыка", MUSIC_COLOR)
+musicButton.Size = UDim2.fromOffset(120, 50)
+musicButton.TextSize = 17
+local function volumeButton(x, text)
+	local b = make("TextButton", {
+		Size = UDim2.fromOffset(36, 50),
+		Position = UDim2.new(0, x, 0.5, -18),
+		BackgroundColor3 = MUSIC_COLOR,
+		Font = Enum.Font.GothamBlack,
+		TextSize = 26,
+		TextColor3 = WHITE,
+		Text = text,
+	}, gui)
+	corner(b)
+	return b
+end
+local volumeDown = volumeButton(136, "-")
+local volumeUp = volumeButton(176, "+")
 local checkpointButton = sideButton(40, "К чекпоинту", Color3.fromRGB(120, 120, 135))
 local lobbyButton = sideButton(98, "В лобби", Color3.fromRGB(200, 120, 40))
 
@@ -356,11 +375,18 @@ local NOTE_COLORS = {
 local noteToken = 0
 notifyRemote.OnClientEvent:Connect(function(text, kind)
 	local big = kind == "finish"
-	-- обычные сообщения маленькие и сверху под таймером, чтобы не мешать ехать;
-	-- крупная плашка только на финише
-	noteLabel.Size = big and UDim2.fromOffset(460, 60) or UDim2.fromOffset(340, 32)
-	noteLabel.Position = big and UDim2.new(0.5, -230, 0.3, 0) or UDim2.new(0.5, -170, 0, 100)
-	noteLabel.TextSize = big and 24 or 17
+	-- обычные сообщения маленькие и слева под кнопками, чтобы не закрывать дорогу;
+	-- крупная плашка посередине только на финише
+	if big then
+		noteLabel.Size = UDim2.fromOffset(460, 60)
+		noteLabel.Position = UDim2.new(0.5, -230, 0.3, 0)
+	else
+		noteLabel.Size = UDim2.fromOffset(260, 44)
+		-- под кнопкой «В лобби», но не ниже края маленького экрана
+		local screenH = gui.AbsoluteSize.Y
+		noteLabel.Position = UDim2.fromOffset(12, math.max(0, math.min(screenH / 2 + 156, screenH - 56)))
+	end
+	noteLabel.TextSize = big and 24 or 16
 	noteLabel.BackgroundTransparency = big and 0 or 0.2
 	noteLabel.Text = text
 	noteLabel.BackgroundColor3 = NOTE_COLORS[kind] or NOTE_COLORS.good
@@ -578,7 +604,8 @@ end
 ----------------------------------------------------------------
 -- ЗВУК: фоновая музыка, шорох колёсиков вместо шагов
 ----------------------------------------------------------------
-local MUSIC_VOLUME = 0.3
+local musicVolume = 0.5 -- 0..1, кнопки «−» и «+» меняют по 10%
+local MUSIC_MAX = 0.6     -- громкость звука при 100%
 local ROLL_VOLUME = 0.6
 
 local musicIds = {}
@@ -588,7 +615,7 @@ end
 
 local music = Instance.new("Sound")
 music.Name = "BackgroundMusic"
-music.Volume = MUSIC_VOLUME
+music.Volume = musicVolume * MUSIC_MAX
 music.Looped = #musicIds == 1
 music.Parent = SoundService
 local musicIndex = 0
@@ -603,13 +630,38 @@ end
 music.Ended:Connect(playNextTrack)
 playNextTrack()
 
-if #musicIds == 0 then
-	musicButton.Text = "Музыка: нет"
+local function updateMusicButton()
+	if #musicIds == 0 then
+		musicButton.Text = "Нет треков"
+	elseif not musicOn or musicVolume <= 0 then
+		musicButton.Text = "Музыка выкл"
+	else
+		musicButton.Text = string.format("Музыка %d%%", math.floor(musicVolume * 100 + 0.5))
+	end
+	musicButton.BackgroundColor3 = (musicOn and musicVolume > 0 and #musicIds > 0) and MUSIC_COLOR
+		or Color3.fromRGB(110, 110, 125)
 end
+updateMusicButton()
+
+local function changeVolume(delta)
+	musicVolume = math.clamp(math.floor((musicVolume + delta) * 10 + 0.5) / 10, 0, 1)
+	music.Volume = musicVolume * MUSIC_MAX
+	updateMusicButton()
+end
+volumeDown.Activated:Connect(function()
+	changeVolume(-0.1)
+end)
+volumeUp.Activated:Connect(function()
+	changeVolume(0.1)
+end)
+
 musicButton.Activated:Connect(function()
 	if #musicIds == 0 then return end
 	musicOn = not musicOn
-	musicButton.Text = musicOn and "Музыка: вкл" or "Музыка: выкл"
+	if musicOn and musicVolume <= 0 then
+		changeVolume(0.5)
+	end
+	updateMusicButton()
 	if musicOn then
 		if music.IsPaused then
 			music:Resume()
@@ -684,5 +736,21 @@ RunService.Heartbeat:Connect(function(dt)
 		local s = r.sound
 		s.Volume += (target - s.Volume) * math.min(1, dt * 10)
 		s.PlaybackSpeed = ROLL_PITCH * (0.8 + 0.5 * k)
+	end
+end)
+
+----------------------------------------------------------------
+-- Значки миров над дверями медленно крутятся
+----------------------------------------------------------------
+local spinners = {}
+for _, d in ipairs(Workspace:WaitForChild("Lobby"):GetDescendants()) do
+	if d:IsA("Model") and d:GetAttribute("SpinSpeed") then
+		table.insert(spinners, { model = d, pivot = d:GetPivot(), speed = math.rad(d:GetAttribute("SpinSpeed")) })
+	end
+end
+RunService.RenderStepped:Connect(function()
+	local t = Workspace:GetServerTimeNow()
+	for _, sp in ipairs(spinners) do
+		sp.model:PivotTo(sp.pivot * CFrame.Angles(0, t * sp.speed, 0))
 	end
 end)

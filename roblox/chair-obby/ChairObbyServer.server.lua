@@ -31,11 +31,11 @@ local CONFIG = {
 
 -- Миры: двери в лобби. Ready = true значит мир построен и открыт.
 local WORLDS = {
-	{ Name = "Офис", Color = Color3.fromRGB(60, 200, 90), Ready = true },
-	{ Name = "Школа", Color = Color3.fromRGB(80, 150, 255) },
-	{ Name = "Аэропорт", Color = Color3.fromRGB(255, 160, 40) },
-	{ Name = "Небоскрёб", Color = Color3.fromRGB(180, 90, 255) },
-	{ Name = "Космос", Color = Color3.fromRGB(255, 70, 120) },
+	{ Name = "Офис", Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true },
+	{ Name = "Школа", Color = Color3.fromRGB(80, 150, 255), Light = Color3.fromRGB(195, 220, 255), Icon = "school" },
+	{ Name = "Аэропорт", Color = Color3.fromRGB(255, 160, 40), Light = Color3.fromRGB(255, 225, 185), Icon = "airport" },
+	{ Name = "Небоскрёб", Color = Color3.fromRGB(180, 90, 255), Light = Color3.fromRGB(230, 205, 255), Icon = "skyscraper" },
+	{ Name = "Космос", Color = Color3.fromRGB(255, 70, 120), Light = Color3.fromRGB(255, 200, 215), Icon = "space" },
 }
 
 -- Кресла: скорость (WalkSpeed) и прыжок (JumpPower). Первое бесплатное.
@@ -680,6 +680,8 @@ local PASTEL = {
 	Color3.fromRGB(150, 230, 160), -- мятный
 	Color3.fromRGB(200, 170, 255), -- лавандовый
 }
+local WHITE = Color3.new(1, 1, 1)
+local VERTICAL = CFrame.Angles(0, 0, math.rad(90)) -- цилиндр стоймя
 
 -- Пол из цветной плитки 20×20
 local TILE = 20
@@ -735,124 +737,216 @@ newPart({
 	Name = "SpawnCircle",
 	Shape = Enum.PartType.Cylinder,
 	Size = Vector3.new(0.2, 18, 18),
-	CFrame = CFrame.new(LOBBY_X1 + 15, 0.1, 0) * CFrame.Angles(0, 0, math.rad(90)),
+	CFrame = CFrame.new(LOBBY_X1 + 15, 0.1, 0) * VERTICAL,
 	Color = Color3.fromRGB(255, 120, 60),
 	Material = Enum.Material.SmoothPlastic,
 	CanCollide = false,
 }, lobby)
 
--- Двери в миры вдоль передней стены
+----------------------------------------------------------------
+-- Значки миров над дверями (медленно крутятся на клиенте)
+----------------------------------------------------------------
+local ICONS = {}
+
+-- Мир 1: монитор
+ICONS.office = function(m, c, color)
+	newPart({ Name = "Frame", Size = Vector3.new(0.4, 2.6, 3.6), CFrame = c * CFrame.new(0, 0.5, 0), Color = COLORS.dark }, m)
+	newPart({ Name = "Screen", Size = Vector3.new(0.5, 2.1, 3.1), CFrame = c * CFrame.new(0, 0.5, 0),
+		Color = Color3.fromRGB(120, 220, 255), Material = Enum.Material.Neon }, m)
+	newPart({ Name = "Stand", Size = Vector3.new(0.3, 1.1, 0.3), CFrame = c * CFrame.new(0, -1.3, 0), Color = COLORS.dark }, m)
+	newPart({ Name = "Foot", Size = Vector3.new(1.3, 0.2, 1.8), CFrame = c * CFrame.new(0, -1.9, 0), Color = color }, m)
+end
+
+-- Мир 2: стопка учебников и яблоко
+ICONS.school = function(m, c, color)
+	local bookColors = { Color3.fromRGB(230, 60, 60), color, Color3.fromRGB(250, 200, 50) }
+	for k, bc in ipairs(bookColors) do
+		newPart({ Name = "Book", Size = Vector3.new(2.4, 0.6, 3.2),
+			CFrame = c * CFrame.new(0, -1.6 + k * 0.62, 0) * CFrame.Angles(0, math.rad(k * 12 - 24), 0), Color = bc }, m)
+	end
+	newPart({ Name = "Apple", Shape = Enum.PartType.Ball, Size = Vector3.new(1.2, 1.2, 1.2),
+		CFrame = c * CFrame.new(0, 1.15, 0), Color = Color3.fromRGB(220, 30, 40) }, m)
+	newPart({ Name = "Stem", Size = Vector3.new(0.15, 0.4, 0.15), CFrame = c * CFrame.new(0, 1.85, 0),
+		Color = Color3.fromRGB(90, 60, 30) }, m)
+end
+
+-- Мир 3: самолёт
+ICONS.airport = function(m, c, color)
+	newPart({ Name = "Body", Shape = Enum.PartType.Cylinder, Size = Vector3.new(4.6, 1, 1),
+		CFrame = c * CFrame.Angles(0, math.rad(90), 0), Color = WHITE }, m)
+	newPart({ Name = "Nose", Shape = Enum.PartType.Ball, Size = Vector3.new(1, 1, 1), CFrame = c * CFrame.new(0, 0, -2.3), Color = WHITE }, m)
+	newPart({ Name = "Wings", Size = Vector3.new(5, 0.15, 1.2), CFrame = c * CFrame.new(0, -0.1, -0.2), Color = color }, m)
+	newPart({ Name = "TailWings", Size = Vector3.new(2, 0.12, 0.6), CFrame = c * CFrame.new(0, 0.1, 2), Color = color }, m)
+	newPart({ Name = "Fin", Size = Vector3.new(0.12, 1.1, 0.8), CFrame = c * CFrame.new(0, 0.6, 2), Color = color }, m)
+end
+
+-- Мир 4: небоскрёб со светящимися окнами
+ICONS.skyscraper = function(m, c, color)
+	newPart({ Name = "Tower", Size = Vector3.new(1.8, 4.6, 1.8), CFrame = c, Color = Color3.fromRGB(70, 90, 140),
+		Material = Enum.Material.Glass, Reflectance = 0.2 }, m)
+	for k = 0, 4 do
+		newPart({ Name = "Windows", Size = Vector3.new(1.9, 0.25, 1.9), CFrame = c * CFrame.new(0, -1.8 + k * 0.9, 0),
+			Color = Color3.fromRGB(255, 230, 120), Material = Enum.Material.Neon }, m)
+	end
+	newPart({ Name = "Roof", Size = Vector3.new(2, 0.3, 2), CFrame = c * CFrame.new(0, 2.45, 0), Color = color }, m)
+	newPart({ Name = "Antenna", Size = Vector3.new(0.12, 1.4, 0.12), CFrame = c * CFrame.new(0, 3.3, 0), Color = WHITE }, m)
+end
+
+-- Мир 5: планета с кольцом
+ICONS.space = function(m, c, color)
+	newPart({ Name = "Planet", Shape = Enum.PartType.Ball, Size = Vector3.new(3, 3, 3), CFrame = c, Color = color }, m)
+	newPart({ Name = "Ring", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.12, 5, 5),
+		CFrame = c * CFrame.Angles(0, 0, math.rad(70)), Color = Color3.fromRGB(255, 230, 120), Material = Enum.Material.Neon }, m)
+	for k, off in ipairs({ Vector3.new(0, 2.2, 1.8), Vector3.new(0, -1.6, -2.2), Vector3.new(0, 1.8, -2) }) do
+		newPart({ Name = "Star" .. k, Shape = Enum.PartType.Ball, Size = Vector3.new(0.4, 0.4, 0.4),
+			CFrame = c * CFrame.new(off), Color = WHITE, Material = Enum.Material.Neon }, m)
+	end
+end
+
+----------------------------------------------------------------
+-- Двери в миры: арки на круглых колоннах
+----------------------------------------------------------------
 local DOOR_X = LOBBY_X2 - 6
 local DOOR_SPACING = 22
+local ARCH_R = 6.5     -- радиус арки
+local ARCH_Y = 12      -- высота, где начинается арка
+local ARCH_SEGMENTS = 12
+
+-- полукруглая арка из коротких брусков; x, z — центр двери
+local function arch(model, x, z, radius, thickness, depth, color, material)
+	local step = math.pi / ARCH_SEGMENTS
+	local segLen = 2 * radius * math.sin(step / 2) * 1.15
+	for k = 1, ARCH_SEGMENTS do
+		local th = (k - 0.5) * step
+		local pos = Vector3.new(x, ARCH_Y + radius * math.sin(th), z + radius * math.cos(th))
+		newPart({
+			Name = "Arch",
+			Size = Vector3.new(depth, thickness, segLen),
+			CFrame = CFrame.new(pos) * CFrame.Angles(math.pi / 2 - th, 0, 0),
+			Color = color,
+			Material = material,
+		}, model)
+	end
+end
+
 for i, world in ipairs(WORLDS) do
 	local z = (i - 1) * DOOR_SPACING
-	local doorFolder = Instance.new("Model")
-	doorFolder.Name = "WorldDoor" .. i
-	doorFolder.Parent = lobby
+	local col = world.Color
+	local door = Instance.new("Model")
+	door.Name = "WorldDoor" .. i
+	door.Parent = lobby
 
-	-- цветной коврик перед дверью
+	-- круглая площадка перед дверью
 	newPart({
-		Name = "DoorCarpet",
-		Size = Vector3.new(14, 0.1, 13),
-		CFrame = CFrame.new(DOOR_X - 8, 0.06, z),
-		Color = world.Color,
-		Material = Enum.Material.Fabric,
+		Name = "DoorStep",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.3, 19, 19),
+		CFrame = CFrame.new(DOOR_X - 2, 0.15, z) * VERTICAL,
+		Color = world.Light,
+		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
-	}, doorFolder)
+	}, door)
 
+	-- колонны
 	for _, s in ipairs({ -1, 1 }) do
-		newPart({
-			Name = "Pillar",
-			Size = Vector3.new(2, 15, 2),
-			CFrame = CFrame.new(DOOR_X, 7.5, z + s * 6.5),
-			Color = world.Color,
-			Material = Enum.Material.SmoothPlastic,
-		}, doorFolder)
-		newPart({
-			Name = "PillarLight",
-			Size = Vector3.new(2.2, 0.6, 2.2),
-			CFrame = CFrame.new(DOOR_X, 15.3, z + s * 6.5),
-			Color = Color3.new(1, 1, 1),
-			Material = Enum.Material.Neon,
-		}, doorFolder)
+		local cz = z + s * ARCH_R
+		newPart({ Name = "ColumnBase", Size = Vector3.new(3.2, 1, 3.2), CFrame = CFrame.new(DOOR_X, 0.5, cz), Color = WHITE }, door)
+		newPart({ Name = "Column", Shape = Enum.PartType.Cylinder, Size = Vector3.new(ARCH_Y, 2.4, 2.4),
+			CFrame = CFrame.new(DOOR_X, ARCH_Y / 2, cz) * VERTICAL, Color = col }, door)
+		for _, ry in ipairs({ 3, 7.5 }) do
+			newPart({ Name = "ColumnRing", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.4, 2.8, 2.8),
+				CFrame = CFrame.new(DOOR_X, ry, cz) * VERTICAL, Color = WHITE, Material = Enum.Material.Neon }, door)
+		end
+		newPart({ Name = "ColumnCap", Shape = Enum.PartType.Ball, Size = Vector3.new(1.6, 1.6, 1.6),
+			CFrame = CFrame.new(DOOR_X - 1.4, ARCH_Y + 0.3, cz), Color = WHITE, Material = Enum.Material.Neon }, door)
 	end
-	newPart({
-		Name = "Beam",
-		Size = Vector3.new(2, 2.5, 15),
-		CFrame = CFrame.new(DOOR_X, 16.25, z),
-		Color = world.Color,
-		Material = Enum.Material.SmoothPlastic,
-	}, doorFolder)
-	local signPart = newPart({
-		Name = "Sign",
-		Size = Vector3.new(1, 5, 15),
-		CFrame = CFrame.new(DOOR_X, 20, z),
-		Color = COLORS.dark,
-		Material = Enum.Material.SmoothPlastic,
-	}, doorFolder)
-	sign(signPart, Enum.NormalId.Left,
-		string.format("МИР %d\n%s", i, world.Ready and world.Name or (world.Name .. " · СКОРО")),
-		world.Ready and Color3.new(1, 1, 1) or Color3.fromRGB(200, 200, 210))
 
+	-- арка: внешняя цветная и внутренняя светящаяся
+	arch(door, DOOR_X, z, ARCH_R, 2.2, 2.4, col, Enum.Material.SmoothPlastic)
+	arch(door, DOOR_X, z, ARCH_R - 1.25, 0.4, 2.6, world.Ready and WHITE or world.Light, Enum.Material.Neon)
+
+	-- сам проход: прямоугольник снизу и полукруг сверху
+	local portalMat = world.Ready and Enum.Material.Neon or Enum.Material.SmoothPlastic
+	local portalTr = world.Ready and 0.35 or 0.1
 	local portal = newPart({
 		Name = "Portal",
-		Size = Vector3.new(0.6, 14, 11),
-		CFrame = CFrame.new(DOOR_X, 7, z),
-		Color = world.Color,
-		Material = world.Ready and Enum.Material.Neon or Enum.Material.SmoothPlastic,
-		Transparency = world.Ready and 0.35 or 0,
+		Size = Vector3.new(0.6, ARCH_Y, 2 * ARCH_R - 2.4),
+		CFrame = CFrame.new(DOOR_X, ARCH_Y / 2, z),
+		Color = world.Ready and col or world.Light,
+		Material = portalMat,
+		Transparency = portalTr,
 		CanCollide = not world.Ready, -- закрытая дверь твёрдая
-	}, doorFolder)
-	portal.Touched:Connect(function(hit)
-		local plr = playerFromHit(hit)
-		if plr then
-			enterWorld(plr, i)
-		end
-	end)
+	}, door)
+	local portalTop = newPart({
+		Name = "PortalTop",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.6, 2 * ARCH_R - 2.4, 2 * ARCH_R - 2.4),
+		CFrame = CFrame.new(DOOR_X, ARCH_Y, z),
+		Color = world.Ready and col or world.Light,
+		Material = portalMat,
+		Transparency = portalTr,
+		CanCollide = not world.Ready,
+	}, door)
+	for _, p in ipairs({ portal, portalTop }) do
+		p.Touched:Connect(function(hit)
+			local plr = playerFromHit(hit)
+			if plr then
+				enterWorld(plr, i)
+			end
+		end)
+	end
+
+	-- надпись прямо на проходе
+	local doorGui = Instance.new("SurfaceGui")
+	doorGui.Face = Enum.NormalId.Left
+	doorGui.Parent = portal
+	local doorText = Instance.new("TextLabel")
+	doorText.Size = UDim2.fromScale(1, 0.38)
+	doorText.Position = UDim2.fromScale(0, 0.04)
+	doorText.BackgroundTransparency = 1
+	doorText.TextScaled = true
+	doorText.Font = Enum.Font.GothamBlack
+	doorText.TextColor3 = WHITE
+	doorText.TextStrokeTransparency = 0
+	doorText.Text = world.Ready and string.format("МИР %d\n%s", i, string.upper(world.Name))
+		or string.format("МИР %d\n%s\nСКОРО", i, string.upper(world.Name))
+	doorText.Parent = doorGui
 
 	if not world.Ready then
 		-- большой навесной замок на двери
 		local lx = DOOR_X - 0.6
-		newPart({
-			Name = "LockBody",
-			Size = Vector3.new(0.8, 2.6, 3.2),
-			CFrame = CFrame.new(lx, 6, z),
-			Color = COLORS.gold,
-			Material = Enum.Material.Metal,
-		}, doorFolder)
+		newPart({ Name = "LockBody", Size = Vector3.new(0.8, 2.6, 3.2), CFrame = CFrame.new(lx, 4, z),
+			Color = COLORS.gold, Material = Enum.Material.Metal }, door)
 		for _, s in ipairs({ -1, 1 }) do
-			newPart({
-				Name = "Shackle",
-				Size = Vector3.new(0.5, 1.6, 0.5),
-				CFrame = CFrame.new(lx, 8, z + s * 1.05),
-				Color = COLORS.metal,
-				Material = Enum.Material.Metal,
-			}, doorFolder)
+			newPart({ Name = "Shackle", Size = Vector3.new(0.5, 1.6, 0.5), CFrame = CFrame.new(lx, 6, z + s * 1.05),
+				Color = COLORS.metal, Material = Enum.Material.Metal }, door)
 		end
-		newPart({
-			Name = "ShackleTop",
-			Size = Vector3.new(0.5, 0.5, 2.6),
-			CFrame = CFrame.new(lx, 8.8, z),
-			Color = COLORS.metal,
-			Material = Enum.Material.Metal,
-		}, doorFolder)
-		newPart({
-			Name = "Keyhole",
-			Size = Vector3.new(0.2, 0.8, 0.4),
-			CFrame = CFrame.new(lx - 0.45, 5.7, z),
-			Color = COLORS.dark,
-			Material = Enum.Material.SmoothPlastic,
-		}, doorFolder)
+		newPart({ Name = "ShackleTop", Size = Vector3.new(0.5, 0.5, 2.6), CFrame = CFrame.new(lx, 6.8, z),
+			Color = COLORS.metal, Material = Enum.Material.Metal }, door)
+		newPart({ Name = "Keyhole", Size = Vector3.new(0.2, 0.8, 0.4), CFrame = CFrame.new(lx - 0.45, 3.7, z),
+			Color = COLORS.dark }, door)
 	end
+
+	-- вращающийся значок мира над аркой
+	local icon = Instance.new("Model")
+	icon.Name = "Icon"
+	local iconCenter = CFrame.new(DOOR_X - 0.5, ARCH_Y + ARCH_R + 4.5, z)
+	local build = ICONS[world.Icon]
+	if build then
+		build(icon, iconCenter, col)
+	end
+	icon.WorldPivot = iconCenter
+	icon:SetAttribute("SpinSpeed", 40)
+	icon.Parent = door
 end
 
--- Большая вывеска с названием игры над дверями
+-- Название игры над дверями: буквы без фона
 local titleSign = newPart({
 	Name = "TitleSign",
 	Size = Vector3.new(1, 11, 104),
-	CFrame = CFrame.new(LOBBY_X2 + 4, 31, (#WORLDS - 1) * DOOR_SPACING / 2),
-	Color = Color3.fromRGB(45, 55, 140),
-	Material = Enum.Material.SmoothPlastic,
+	CFrame = CFrame.new(LOBBY_X2 + 4, 36, (#WORLDS - 1) * DOOR_SPACING / 2),
+	Transparency = 1,
+	CanCollide = false,
 }, lobby)
 sign(titleSign, Enum.NormalId.Left, "ОББИ НА ОФИСНОМ КРЕСЛЕ", Color3.fromRGB(255, 220, 60))
 
@@ -899,7 +993,7 @@ for i, def in ipairs(CHAIRS) do
 		Name = "Pedestal",
 		Shape = Enum.PartType.Cylinder,
 		Size = Vector3.new(1, 7, 7),
-		CFrame = CFrame.new(x, 0.5, SHOWROOM_Z) * CFrame.Angles(0, 0, math.rad(90)),
+		CFrame = CFrame.new(x, 0.5, SHOWROOM_Z) * VERTICAL,
 		Color = tierColor,
 		Material = Enum.Material.SmoothPlastic,
 	}, lobby)
@@ -907,7 +1001,7 @@ for i, def in ipairs(CHAIRS) do
 		Name = "PedestalRing",
 		Shape = Enum.PartType.Cylinder,
 		Size = Vector3.new(0.3, 7.6, 7.6),
-		CFrame = CFrame.new(x, 0.9, SHOWROOM_Z) * CFrame.Angles(0, 0, math.rad(90)),
+		CFrame = CFrame.new(x, 0.9, SHOWROOM_Z) * VERTICAL,
 		Color = tierColor,
 		Material = Enum.Material.Neon,
 		CanCollide = false,
@@ -920,7 +1014,7 @@ for i, def in ipairs(CHAIRS) do
 
 	local priceText = def.Price == 0 and "Бесплатно" or (fmt(def.Price) .. " монет")
 	label(pedestal, string.format("%s\n%s\nСкорость %d · Прыжок %d", def.Name, priceText, def.Speed, def.Jump),
-		def.Price == 0 and Color3.new(1, 1, 1) or COLORS.gold, 9, 9, 3.5)
+		def.Price == 0 and WHITE or COLORS.gold, 9, 9, 3.5)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Открыть магазин"
@@ -967,66 +1061,132 @@ do
 	boardText.BackgroundTransparency = 1
 	boardText.TextScaled = true
 	boardText.Font = Enum.Font.GothamBold
-	boardText.TextColor3 = Color3.new(1, 1, 1)
+	boardText.TextColor3 = WHITE
 	boardText.TextXAlignment = Enum.TextXAlignment.Left
 	boardText.TextYAlignment = Enum.TextYAlignment.Top
 	boardText.Text = "Загрузка..."
 	boardText.Parent = gui
 end
 
--- Растения по углам
-for _, pos in ipairs({
-	Vector3.new(LOBBY_X1 + 5, 0, LOBBY_Z1 + 5),
-	Vector3.new(LOBBY_X1 + 5, 0, LOBBY_Z2 - 5),
-	Vector3.new(lobbyCX, 0, LOBBY_Z2 - 5),
-}) do
-	newPart({
-		Name = "Pot",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(3, 3, 3),
-		CFrame = CFrame.new(pos + Vector3.new(0, 1.5, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = Color3.fromRGB(255, 120, 60),
-		Material = Enum.Material.SmoothPlastic,
-	}, lobby)
-	newPart({
-		Name = "Leaves",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(5, 5, 5),
-		CFrame = CFrame.new(pos + Vector3.new(0, 5, 0)),
-		Color = COLORS.plant,
-		Material = Enum.Material.Grass,
-	}, lobby)
+----------------------------------------------------------------
+-- Офисная обстановка
+----------------------------------------------------------------
+local office = Instance.new("Model")
+office.Name = "OfficeDecor"
+office.Parent = lobby
+local WOOD = Color3.fromRGB(175, 125, 75)
+local GREY = Color3.fromRGB(170, 175, 185)
+
+local function plant(pos)
+	newPart({ Name = "Pot", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 3, 3),
+		CFrame = CFrame.new(pos + Vector3.new(0, 1.5, 0)) * VERTICAL, Color = Color3.fromRGB(255, 120, 60) }, office)
+	newPart({ Name = "Leaves", Shape = Enum.PartType.Ball, Size = Vector3.new(5, 5, 5),
+		CFrame = CFrame.new(pos + Vector3.new(0, 5, 0)), Color = COLORS.plant, Material = Enum.Material.Grass }, office)
 end
 
--- Воздушные шарики
-local BALLOONS = {
-	{ Vector3.new(LOBBY_X1 + 30, 0, -20), 1 }, { Vector3.new(LOBBY_X1 + 28, 0, 22), 3 },
-	{ Vector3.new(LOBBY_X1 + 60, 0, 60), 2 }, { Vector3.new(LOBBY_X1 + 90, 0, 80), 5 },
-	{ Vector3.new(LOBBY_X1 + 10, 0, 50), 4 }, { Vector3.new(LOBBY_X1 + 110, 0, 30), 1 },
-	{ Vector3.new(LOBBY_X1 + 45, 0, -30), 3 }, { Vector3.new(LOBBY_X1 + 120, 0, -40), 2 },
-}
-for n, b in ipairs(BALLOONS) do
-	local pos, ci = b[1], b[2]
-	local h = 12 + (n % 3) * 2
-	newPart({
-		Name = "Balloon",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(3, 3, 3),
-		CFrame = CFrame.new(pos + Vector3.new(0, h, 0)),
-		Color = PASTEL[ci],
-		Material = Enum.Material.SmoothPlastic,
-		Reflectance = 0.15,
-		CanCollide = false,
-	}, lobby)
-	newPart({
-		Name = "BalloonString",
-		Size = Vector3.new(0.08, h - 1.5, 0.08),
-		CFrame = CFrame.new(pos + Vector3.new(0, (h - 1.5) / 2, 0)),
-		Color = Color3.new(1, 1, 1),
-		Material = Enum.Material.SmoothPlastic,
-		CanCollide = false,
-	}, lobby)
+-- стол с монитором, клавиатурой, кружкой и креслом; rot поворачивает весь набор
+local function desk(pos, rot)
+	local c = CFrame.new(pos) * CFrame.Angles(0, rot, 0)
+	newPart({ Name = "DeskTop", Size = Vector3.new(7, 0.4, 3.5), CFrame = c * CFrame.new(0, 3.3, 0), Color = WOOD,
+		Material = Enum.Material.Wood }, office)
+	for _, sx in ipairs({ -3.2, 3.2 }) do
+		newPart({ Name = "DeskSide", Size = Vector3.new(0.4, 3.1, 3.3), CFrame = c * CFrame.new(sx, 1.55, 0), Color = GREY }, office)
+	end
+	newPart({ Name = "MonitorStand", Size = Vector3.new(0.3, 0.8, 0.3), CFrame = c * CFrame.new(0, 3.9, -1), Color = COLORS.dark }, office)
+	newPart({ Name = "Monitor", Size = Vector3.new(3, 1.8, 0.25), CFrame = c * CFrame.new(0, 5.1, -1), Color = COLORS.dark }, office)
+	newPart({ Name = "Screen", Size = Vector3.new(2.7, 1.5, 0.1), CFrame = c * CFrame.new(0, 5.1, -0.85),
+		Color = Color3.fromRGB(120, 220, 255), Material = Enum.Material.Neon }, office)
+	newPart({ Name = "Keyboard", Size = Vector3.new(2.2, 0.12, 0.7), CFrame = c * CFrame.new(0, 3.56, 0.4), Color = COLORS.dark }, office)
+	newPart({ Name = "Mug", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 0.5, 0.5),
+		CFrame = c * CFrame.new(2.2, 3.8, 0.3) * VERTICAL, Color = Color3.fromRGB(230, 60, 60) }, office)
+	-- кресло у стола
+	local chairDef = CHAIRS[1]
+	local chair = buildChairModel(chairDef, c * CFrame.new(0, 0, 2.6), 1.8, nil)
+	chair.Name = "DeskChair"
+	chair.Parent = office
 end
+
+-- кулер с водой
+local function cooler(pos)
+	newPart({ Name = "CoolerBody", Size = Vector3.new(1.8, 3.4, 1.8), CFrame = CFrame.new(pos + Vector3.new(0, 1.7, 0)), Color = WHITE }, office)
+	newPart({ Name = "Bottle", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.2, 1.6, 1.6),
+		CFrame = CFrame.new(pos + Vector3.new(0, 4.5, 0)) * VERTICAL, Color = Color3.fromRGB(90, 170, 255),
+		Material = Enum.Material.Glass, Transparency = 0.3 }, office)
+	newPart({ Name = "Tap", Size = Vector3.new(0.3, 0.3, 0.3), CFrame = CFrame.new(pos + Vector3.new(0.95, 2.6, 0)),
+		Color = Color3.fromRGB(60, 120, 255) }, office)
+end
+
+-- принтер на тумбе
+local function printer(pos)
+	newPart({ Name = "Cabinet", Size = Vector3.new(3, 2.6, 2.4), CFrame = CFrame.new(pos + Vector3.new(0, 1.3, 0)), Color = GREY }, office)
+	newPart({ Name = "Printer", Size = Vector3.new(2.6, 1.2, 2), CFrame = CFrame.new(pos + Vector3.new(0, 3.2, 0)),
+		Color = Color3.fromRGB(235, 235, 240) }, office)
+	newPart({ Name = "Paper", Size = Vector3.new(1.6, 0.05, 1.1), CFrame = CFrame.new(pos + Vector3.new(0, 3.83, 0)), Color = WHITE }, office)
+	newPart({ Name = "Button", Size = Vector3.new(0.25, 0.1, 0.25), CFrame = CFrame.new(pos + Vector3.new(1, 3.83, 0.6)),
+		Color = Color3.fromRGB(80, 220, 90), Material = Enum.Material.Neon }, office)
+end
+
+-- шкаф для документов
+local function cabinet(pos)
+	newPart({ Name = "FileCabinet", Size = Vector3.new(2.4, 5, 2.4), CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0)), Color = GREY,
+		Material = Enum.Material.Metal }, office)
+	for k = 0, 2 do
+		newPart({ Name = "Handle", Size = Vector3.new(0.2, 0.15, 0.8), CFrame = CFrame.new(pos + Vector3.new(1.25, 1 + k * 1.5, 0)),
+			Color = COLORS.dark }, office)
+	end
+end
+
+-- кофемашина на стойке
+local function coffeeStation(pos)
+	newPart({ Name = "Counter", Size = Vector3.new(3, 3.2, 5), CFrame = CFrame.new(pos + Vector3.new(0, 1.6, 0)), Color = WOOD,
+		Material = Enum.Material.Wood }, office)
+	newPart({ Name = "CoffeeMachine", Size = Vector3.new(1.6, 2, 1.6), CFrame = CFrame.new(pos + Vector3.new(0, 4.2, -1)),
+		Color = Color3.fromRGB(60, 60, 70), Material = Enum.Material.Metal }, office)
+	newPart({ Name = "CoffeeLight", Size = Vector3.new(0.1, 0.3, 0.6), CFrame = CFrame.new(pos + Vector3.new(0.85, 4.6, -1)),
+		Color = Color3.fromRGB(255, 140, 40), Material = Enum.Material.Neon }, office)
+	for k = 0, 2 do
+		newPart({ Name = "Cup", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 0.5, 0.5),
+			CFrame = CFrame.new(pos + Vector3.new(0, 3.5, 0.6 + k * 0.7)) * VERTICAL, Color = PASTEL[k + 1] }, office)
+	end
+end
+
+-- доска с заданием дня
+local function whiteboard(pos)
+	newPart({ Name = "BoardLegs", Size = Vector3.new(10, 0.3, 0.3), CFrame = CFrame.new(pos + Vector3.new(0, 1, 0)), Color = GREY }, office)
+	for _, sx in ipairs({ -4.5, 4.5 }) do
+		newPart({ Name = "BoardPost", Size = Vector3.new(0.3, 7, 0.3), CFrame = CFrame.new(pos + Vector3.new(sx, 3.5, 0)), Color = GREY }, office)
+	end
+	local wb = newPart({ Name = "Whiteboard", Size = Vector3.new(9, 4.5, 0.2), CFrame = CFrame.new(pos + Vector3.new(0, 4.5, 0)),
+		Color = WHITE }, office)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front -- смотрит в центр лобби (-Z)
+	gui.Parent = wb
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(0.9, 0.9)
+	t.Position = UDim2.fromScale(0.05, 0.05)
+	t.BackgroundTransparency = 1
+	t.TextScaled = true
+	t.Font = Enum.Font.GothamBold
+	t.TextColor3 = Color3.fromRGB(40, 80, 200)
+	t.Text = "ЗАДАЧА НА СЕГОДНЯ:\nдоехать до финиша\nна кресле!"
+	t.Parent = gui
+end
+
+-- расстановка у правой и задней стены
+-- столы вдоль правой стены: мониторы светят в лобби, кресла стоят перед ними
+desk(Vector3.new(-200, 0, 91), math.pi)
+desk(Vector3.new(-186, 0, 91), math.pi)
+desk(Vector3.new(-172, 0, 91), math.pi)
+whiteboard(Vector3.new(-150, 0, 97))
+cooler(Vector3.new(-226, 0, 35))
+coffeeStation(Vector3.new(-226, 0, -25))
+printer(Vector3.new(-226, 0, 55))
+cabinet(Vector3.new(-226, 0, 68))
+cabinet(Vector3.new(-226, 0, 71))
+plant(Vector3.new(LOBBY_X1 + 5, 0, LOBBY_Z1 + 5))
+plant(Vector3.new(LOBBY_X1 + 5, 0, LOBBY_Z2 - 5))
+plant(Vector3.new(-130, 0, 95))
+plant(Vector3.new(-105, 0, -55))
 
 ----------------------------------------------------------------
 -- МИР 1: ОФИС
@@ -1209,15 +1369,17 @@ local function checkpointPad(i, isFinish)
 	}, decor)
 	local flag = newPart({
 		Name = "Flag",
-		Size = Vector3.new(0.1, 2, 3),
-		CFrame = CFrame.new(pad.Position.X, cy + 7, poleZ - 1.5),
+		Size = Vector3.new(0.1, 3, 4.5),
+		CFrame = CFrame.new(pad.Position.X, cy + 6.5, poleZ - 2.25),
 		Color = isFinish and COLORS.finish or COLORS.checkpoint,
-		Material = Enum.Material.Neon,
+		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
 	}, decor)
 
-	-- надпись над флажком сбоку, чтобы не закрывала таймер посередине экрана
-	label(flag, isFinish and "ФИНИШ" or ("Чекпоинт " .. i), isFinish and COLORS.finish or Color3.new(1, 1, 1), 3)
+	-- номер напечатан прямо на флажке с обеих сторон: ничего не висит в воздухе посреди экрана
+	for _, face in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
+		sign(flag, face, isFinish and "ФИНИШ" or tostring(i), Color3.new(1, 1, 1))
+	end
 	return pad
 end
 
