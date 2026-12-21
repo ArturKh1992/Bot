@@ -96,7 +96,16 @@ local startPad            -- площадка старта (заполняетс
 local checkpointPads = {} -- [номер этапа] = площадка чекпоинта
 local TOTAL_STAGES = 0
 
-local store = DataStoreService:GetDataStore(CONFIG.DataStoreName)
+-- В неопубликованном плейсе GetDataStore выдаёт ошибку: тогда игра работает без сохранения
+local storeOk, store = pcall(function()
+	return DataStoreService:GetDataStore(CONFIG.DataStoreName)
+end)
+if not storeOk then
+	warn("Сохранение недоступно: " .. tostring(store)
+		.. ". Игра работает, но прогресс не запоминается. Опубликуйте игру (File > Publish to Roblox)"
+		.. " и включите Game Settings > Security > Enable Studio Access to API Services.")
+	store = nil
+end
 local DEFAULT = { Coins = 0, Wins = 0, Stage = 0, BestTime = 0 }
 
 local profiles = {}  -- [player] = данные
@@ -724,9 +733,12 @@ local function onJoin(player)
 		task.spawn(onCharacterAdded, player, player.Character)
 	end
 
-	local ok, result = pcall(function()
-		return store:GetAsync("u_" .. player.UserId)
-	end)
+	local ok, result = false, nil
+	if store then
+		ok, result = pcall(function()
+			return store:GetAsync("u_" .. player.UserId)
+		end)
+	end
 	if player.Parent ~= Players then return end -- игрок ушёл, пока грузились данные
 
 	local data = {}
@@ -735,7 +747,7 @@ local function onJoin(player)
 		if type(result) == "table" then
 			data = result
 		end
-	else
+	elseif store then
 		warn("Не удалось загрузить данные " .. player.Name .. ": " .. tostring(result)
 			.. ". Сохранение для этого игрока отключено, чтобы не затереть прогресс.")
 	end
@@ -767,7 +779,7 @@ end
 
 local function save(player)
 	local d = profiles[player]
-	if not d or not canSave[player] then return end
+	if not d or not canSave[player] or not store then return end
 	local ok, err = pcall(function()
 		store:SetAsync("u_" .. player.UserId, d)
 	end)

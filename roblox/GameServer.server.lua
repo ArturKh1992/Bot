@@ -115,7 +115,15 @@ spawnPoint.Parent = world
 ----------------------------------------------------------------
 -- Данные игроков
 ----------------------------------------------------------------
-local store = DataStoreService:GetDataStore("PlayerData_v1")
+-- В неопубликованном плейсе GetDataStore выдаёт ошибку: тогда игра работает без сохранения
+local storeOk, store = pcall(function()
+	return DataStoreService:GetDataStore("PlayerData_v1")
+end)
+if not storeOk then
+	warn("Сохранение недоступно: " .. tostring(store)
+		.. ". Опубликуйте игру и включите Game Settings > Security > Enable Studio Access to API Services.")
+	store = nil
+end
 local DEFAULT = { Coins = 0, Power = 0, Mult = 0, Best = 0 }
 
 local profiles = {}
@@ -153,9 +161,12 @@ local function onJoin(player)
 	best.Parent = ls
 	ls.Parent = player
 
-	local ok, result = pcall(function()
-		return store:GetAsync("u_" .. player.UserId)
-	end)
+	local ok, result = false, nil
+	if store then
+		ok, result = pcall(function()
+			return store:GetAsync("u_" .. player.UserId)
+		end)
+	end
 
 	-- Игрок мог выйти, пока грузились данные
 	if player.Parent ~= Players then return end
@@ -166,7 +177,7 @@ local function onJoin(player)
 		if type(result) == "table" then
 			data = result
 		end
-	else
+	elseif store then
 		warn("Не удалось загрузить данные " .. player.Name .. ": " .. tostring(result)
 			.. ". Сохранение для этого игрока отключено, чтобы не затереть прогресс.")
 	end
@@ -181,7 +192,7 @@ end
 
 local function save(player)
 	local d = profiles[player]
-	if not d or not canSave[player] then return end
+	if not d or not canSave[player] or not store then return end
 	local ok, err = pcall(function()
 		store:SetAsync("u_" .. player.UserId, d)
 	end)
