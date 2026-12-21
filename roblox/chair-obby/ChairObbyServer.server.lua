@@ -378,7 +378,7 @@ end
 
 local function label(parent, text, color, offsetY)
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromScale(10, 2.5) -- размер в studs: вдали надпись становится меньше и не закрывает экран
+	gui.Size = UDim2.fromScale(8, 2) -- размер в studs: вдали надпись становится меньше и не закрывает экран
 	gui.StudsOffset = Vector3.new(0, offsetY or 7, 0)
 	gui.MaxDistance = 120
 	gui.Parent = parent
@@ -569,7 +569,7 @@ local function checkpointPad(i, isFinish)
 		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
 	}, decor)
-	newPart({
+	local flag = newPart({
 		Name = "Flag",
 		Size = Vector3.new(0.1, 2, 3),
 		CFrame = CFrame.new(pad.Position.X, cy + 7, poleZ - 1.5),
@@ -578,7 +578,8 @@ local function checkpointPad(i, isFinish)
 		CanCollide = false,
 	}, decor)
 
-	label(pad, isFinish and "ФИНИШ" or ("Чекпоинт " .. i), isFinish and COLORS.finish or Color3.new(1, 1, 1), 9)
+	-- надпись над флажком сбоку, чтобы не закрывала таймер посередине экрана
+	label(flag, isFinish and "ФИНИШ" or ("Чекпоинт " .. i), isFinish and COLORS.finish or Color3.new(1, 1, 1), 3)
 	return pad
 end
 
