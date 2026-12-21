@@ -30,7 +30,8 @@ local CONFIG = {
 	CheckpointRewardPerStage = 1,  -- ...плюс столько за каждый номер этапа
 	FinishReward = 200,            -- бонус за финиш
 	FinishResetDelay = 4,          -- через сколько секунд после финиша вернуть на старт
-	SeatTop = 1.9,                 -- высота сиденья над полом: подстрой, если персонаж висит над креслом или проваливается в него
+	SeatBelowRoot = 1.4,           -- на сколько сиденье ниже центра персонажа: больше = сиденье ниже, меньше = выше
+	SeatForward = 0,               -- сдвиг сиденья и спинки: больше = назад, меньше = вперёд
 	AutosaveSeconds = 60,
 	DataStoreName = "ChairObby_v1",
 }
@@ -177,7 +178,11 @@ local function buildChair(def, hum, hrp)
 	-- точка на полу под персонажем
 	local floorOffset = (hum.RigType == Enum.HumanoidRigType.R15) and (hum.HipHeight + hrp.Size.Y / 2) or 3
 	local origin = hrp.CFrame * CFrame.new(0, -floorOffset, 0)
-	local seatTop = CONFIG.SeatTop
+	-- сиденье ставится под таз персонажа, а ножка (газлифт) тянется до пола:
+	-- так кресло подходит и обычным, и длинноногим аватарам
+	local rootAboveFloor = floorOffset
+	local seatTop = math.max(1.2, rootAboveFloor - CONFIG.SeatBelowRoot)
+	local fz = CONFIG.SeatForward
 	local frameMat = def.FrameMaterial or Enum.Material.Metal
 	local seatMat = Enum.Material.Fabric
 
@@ -219,16 +224,16 @@ local function buildChair(def, hum, hrp)
 		def.Frame, frameMat, Enum.PartType.Cylinder)
 
 	-- сиденье
-	piece("Seat", Vector3.new(2.6, 0.5, 2.6), CFrame.new(0, seatTop - 0.25, 0.1), def.Seat, seatMat)
+	piece("Seat", Vector3.new(2.6, 0.5, 2.6), CFrame.new(0, seatTop - 0.25, 0.05 + fz), def.Seat, seatMat)
 
 	-- спинка, слегка откинута назад
-	local back = CFrame.new(0, seatTop, 1.0) * CFrame.Angles(math.rad(10), 0, 0)
+	local back = CFrame.new(0, seatTop, 0.75 + fz) * CFrame.Angles(math.rad(8), 0, 0)
 	piece("Back", Vector3.new(2.5, 2.4, 0.4), back * CFrame.new(0, 1.3, 0), def.Seat, seatMat)
 
 	if def.Arms then
 		for _, s in ipairs({ -1, 1 }) do
-			piece("ArmPost", Vector3.new(0.25, 0.9, 0.25), CFrame.new(s * 1.35, seatTop + 0.4, 0.4), def.Frame, frameMat)
-			piece("ArmPad", Vector3.new(0.4, 0.2, 1.6), CFrame.new(s * 1.35, seatTop + 0.95, 0.2), def.Seat, seatMat)
+			piece("ArmPost", Vector3.new(0.25, 0.9, 0.25), CFrame.new(s * 1.35, seatTop + 0.4, 0.3 + fz), def.Frame, frameMat)
+			piece("ArmPad", Vector3.new(0.4, 0.2, 1.6), CFrame.new(s * 1.35, seatTop + 0.95, 0.1 + fz), def.Seat, seatMat)
 		end
 	end
 
