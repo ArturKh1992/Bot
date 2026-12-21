@@ -847,13 +847,13 @@ local ARCH_R = 6.5     -- радиус арки
 local ARCH_Y = 12      -- высота, где начинается арка
 local ARCH_SEGMENTS = 12
 
--- полукруглая арка из коротких брусков; x, z — центр двери
-local function arch(model, x, z, radius, thickness, depth, color, material)
+-- полукруглая арка из коротких брусков; x, z — центр двери, baseY — уровень пола
+local function arch(model, x, z, radius, thickness, depth, color, material, baseY)
 	local step = math.pi / ARCH_SEGMENTS
 	local segLen = 2 * radius * math.sin(step / 2) * 1.15
 	for k = 1, ARCH_SEGMENTS do
 		local th = (k - 0.5) * step
-		local pos = Vector3.new(x, ARCH_Y + radius * math.sin(th), z + radius * math.cos(th))
+		local pos = Vector3.new(x, (baseY or 0) + ARCH_Y + radius * math.sin(th), z + radius * math.cos(th))
 		newPart({
 			Name = "Arch",
 			Size = Vector3.new(depth, thickness, segLen),
@@ -1633,9 +1633,38 @@ local function zigzag(count, segLen, width, offset)
 	end
 end
 
+-- Круглые ворота над трассой (старт и финиш): колонны с кольцами, арка и надпись
+local function gate(x, baseY, color, text, textColor)
+	local model = Instance.new("Model")
+	model.Name = "Gate"
+	local radius = W / 2 + 1.5
+	for _, sz in ipairs({ -1, 1 }) do
+		newPart({ Name = "GateColumn", Shape = Enum.PartType.Cylinder, Size = Vector3.new(ARCH_Y, 2.6, 2.6),
+			CFrame = CFrame.new(x, baseY + ARCH_Y / 2, sz * radius) * VERTICAL, Color = color }, model)
+		for _, ry in ipairs({ 3, 7.5 }) do
+			newPart({ Name = "GateRing", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.4, 3, 3),
+				CFrame = CFrame.new(x, baseY + ry, sz * radius) * VERTICAL, Color = Color3.new(1, 1, 1),
+				Material = Enum.Material.Neon }, model)
+		end
+	end
+	arch(model, x, 0, radius, 2.4, 2.6, color, Enum.Material.SmoothPlastic, baseY)
+	arch(model, x, 0, radius - 1.3, 0.4, 2.8, Color3.new(1, 1, 1), Enum.Material.Neon, baseY)
+	local board = newPart({
+		Name = "GateText",
+		Size = Vector3.new(0.5, 4.5, 2 * radius - 8),
+		CFrame = CFrame.new(x - 1.6, baseY + ARCH_Y + 4.5, 0),
+		Transparency = 1,
+		CanCollide = false,
+		CanQuery = false,
+	}, model)
+	sign(board, Enum.NormalId.Left, text, textColor)
+	model.Parent = decor
+	return model, radius
+end
+
 -- Площадка чекпоинта (или финиша) с невидимым датчиком
 local function checkpointPad(i, isFinish)
-	local len = 12
+	local len = W -- квадратная площадка, внутри круг-мишень
 	local pad = slab(len, {
 		name = "Checkpoint" .. i,
 		color = isFinish and COLORS.finish or COLORS.checkpoint,
@@ -1644,39 +1673,46 @@ local function checkpointPad(i, isFinish)
 	pad.Parent = checkpointsFolder
 	pad:SetAttribute("Stage", i)
 
-	-- светящаяся рамка по краю площадки
-	local top = cy + 0.05
-	local glow = isFinish and Color3.fromRGB(255, 235, 120) or Color3.fromRGB(170, 255, 190)
-	for _, sz in ipairs({ -1, 1 }) do
-		newPart({ Name = "PadGlow", Size = Vector3.new(len, 0.1, 0.6), CFrame = CFrame.new(pad.Position.X, top, sz * (W / 2 - 0.3)),
-			Color = glow, Material = Enum.Material.Neon, CanCollide = false }, decor)
-		newPart({ Name = "PadGlow", Size = Vector3.new(0.6, 0.1, W), CFrame = CFrame.new(pad.Position.X + sz * (len / 2 - 0.3), top, 0),
-			Color = glow, Material = Enum.Material.Neon, CanCollide = false }, decor)
-	end
+	-- светящийся круг на площадке
+	local px = pad.Position.X
+	local ringSize = W - 1
+	newPart({ Name = "PadRing", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.1, ringSize, ringSize),
+		CFrame = CFrame.new(px, cy + 0.04, 0) * VERTICAL,
+		Color = isFinish and Color3.fromRGB(255, 240, 140) or Color3.fromRGB(200, 255, 210),
+		Material = Enum.Material.Neon, CanCollide = false }, decor)
+	newPart({ Name = "PadDisc", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.12, ringSize - 1.6, ringSize - 1.6),
+		CFrame = CFrame.new(px, cy + 0.07, 0) * VERTICAL,
+		Color = isFinish and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(125, 230, 145),
+		Material = Enum.Material.SmoothPlastic, CanCollide = false }, decor)
 
 	if isFinish then
-		-- шахматная клетка, как на гонках
-		for ix = 0, len / 2 - 2 do
-			for iz = 0, math.floor(W / 2) - 2 do
-				newPart({
-					Name = "FinishTile",
-					Size = Vector3.new(2, 0.08, 2),
-					CFrame = CFrame.new(pad.Position.X - len / 2 + 2 + ix * 2, cy + 0.04, -W / 2 + 2 + iz * 2),
-					Color = ((ix + iz) % 2 == 0) and Color3.new(1, 1, 1) or COLORS.dark,
-					Material = Enum.Material.SmoothPlastic,
-					CanCollide = false,
-				}, decor)
+		-- круглая шахматная клетка, как на гонках
+		local inner = (ringSize - 1.6) / 2
+		for gx = -inner + 1, inner - 1, 2 do
+			for gz = -inner + 1, inner - 1, 2 do
+				if math.sqrt(gx * gx + gz * gz) + 1.45 <= inner then
+					local cell = math.floor((gx + inner) / 2) + math.floor((gz + inner) / 2)
+					newPart({
+						Name = "FinishTile",
+						Size = Vector3.new(2, 0.06, 2),
+						CFrame = CFrame.new(px + gx, cy + 0.1, gz),
+						Color = (cell % 2 == 0) and Color3.new(1, 1, 1) or COLORS.dark,
+						Material = Enum.Material.SmoothPlastic,
+						CanCollide = false,
+					}, decor)
+				end
 			end
 		end
-		-- арка «ФИНИШ» с конфетти
-		local ax = pad.Position.X + 3
-		for _, sz in ipairs({ -1, 1 }) do
-			newPart({ Name = "FinishPillar", Size = Vector3.new(2, 16, 2), CFrame = CFrame.new(ax, cy + 8, sz * (W / 2 + 1.5)),
-				Color = COLORS.gold, Material = Enum.Material.SmoothPlastic }, decor)
-		end
-		local finishTop = newPart({ Name = "FinishTop", Size = Vector3.new(2, 4, W + 5), CFrame = CFrame.new(ax, cy + 18, 0),
-			Color = Color3.fromRGB(230, 60, 90), Material = Enum.Material.SmoothPlastic }, decor)
-		sign(finishTop, Enum.NormalId.Left, "ФИНИШ", Color3.fromRGB(255, 235, 120))
+		-- круглые ворота «ФИНИШ» с конфетти
+		local finishGate, radius = gate(px, cy, Color3.fromRGB(240, 70, 110), "ФИНИШ", Color3.fromRGB(255, 235, 120))
+		local confettiSource = newPart({
+			Name = "ConfettiSource",
+			Size = Vector3.new(1, 1, 2 * radius),
+			CFrame = CFrame.new(px, cy + ARCH_Y + radius, 0),
+			Transparency = 1,
+			CanCollide = false,
+			CanQuery = false,
+		}, finishGate)
 		local confetti = Instance.new("ParticleEmitter")
 		confetti.Rate = 25
 		confetti.Lifetime = NumberRange.new(2, 3)
@@ -1685,13 +1721,13 @@ local function checkpointPad(i, isFinish)
 		confetti.Acceleration = Vector3.new(0, -12, 0)
 		confetti.Size = NumberSequence.new(0.5)
 		confetti.Color = ColorSequence.new(Color3.fromRGB(255, 90, 160), Color3.fromRGB(90, 200, 255))
-		confetti.Parent = finishTop
+		confetti.Parent = confettiSource
 	end
 
 	local trigger = newPart({
 		Name = "Trigger",
 		Size = Vector3.new(2, 24, W + 10),
-		CFrame = CFrame.new(pad.Position.X - len / 2 + 1.5, cy + 10, 0),
+		CFrame = CFrame.new(px - len / 2 + 1.5, cy + 10, 0),
 		Transparency = 1,
 		CanCollide = false,
 		CanQuery = false,
@@ -1703,12 +1739,13 @@ local function checkpointPad(i, isFinish)
 		end
 	end)
 
-	-- флажок
-	local poleZ = W / 2 - 1
+	-- флажок в углу площадки, за кругом
+	local poleZ = W / 2 - 1.2
+	local poleX = px + len / 2 - 1.2
 	newPart({
 		Name = "FlagPole",
 		Size = Vector3.new(0.4, 8, 0.4),
-		CFrame = CFrame.new(pad.Position.X, cy + 4, poleZ),
+		CFrame = CFrame.new(poleX, cy + 4, poleZ),
 		Color = Color3.new(1, 1, 1),
 		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
@@ -1716,7 +1753,7 @@ local function checkpointPad(i, isFinish)
 	local flag = newPart({
 		Name = "Flag",
 		Size = Vector3.new(0.1, 3, 4.5),
-		CFrame = CFrame.new(pad.Position.X, cy + 6.5, poleZ - 2.25),
+		CFrame = CFrame.new(poleX, cy + 6.5, poleZ - 2.25),
 		Color = isFinish and COLORS.finish or COLORS.checkpoint,
 		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
@@ -1738,24 +1775,8 @@ startPad = newPart({
 	Material = Enum.Material.SmoothPlastic,
 })
 
--- арка «СТАРТ»
-for _, s in ipairs({ -1, 1 }) do
-	newPart({
-		Name = "ArchPillar",
-		Size = Vector3.new(2, 14, 2),
-		CFrame = CFrame.new(0, 7, s * (W / 2 + 1)),
-		Color = COLORS.checkpoint,
-		Material = Enum.Material.SmoothPlastic,
-	}, decor)
-end
-local archTop = newPart({
-	Name = "ArchTop",
-	Size = Vector3.new(2, 4, W + 4),
-	CFrame = CFrame.new(0, 16, 0),
-	Color = COLORS.checkpoint,
-	Material = Enum.Material.SmoothPlastic,
-}, decor)
-sign(archTop, Enum.NormalId.Left, "МИР 1 · ОФИС · СТАРТ")
+-- круглые ворота «СТАРТ»
+gate(0, 0, COLORS.checkpoint, "МИР 1 · ОФИС · СТАРТ", Color3.new(1, 1, 1))
 
 local startTrigger = newPart({
 	Name = "StartTrigger",

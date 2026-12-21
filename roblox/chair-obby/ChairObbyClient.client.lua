@@ -68,12 +68,19 @@ end
 
 ----------------------------------------------------------------
 -- Интерфейс (создаётся кодом, руками НЕ рисовать)
+-- Стиль: всё круглое, толстая белая обводка, цветные переливы, плавная анимация
 ----------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "ChairObbyUI"
 gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true -- считаем от самого верха экрана, чтобы прогресс стоял у края
+gui.IgnoreGuiInset = true -- считаем от самого верха экрана
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = player:WaitForChild("PlayerGui")
+
+local WHITE = Color3.new(1, 1, 1)
+local INK = Color3.fromRGB(40, 25, 70) -- тёмная обводка букв
+local FONT = Enum.Font.GothamBlack   -- жирный шрифт с русскими буквами
+local DARK_GLASS = Color3.fromRGB(30, 30, 70)
 
 local function make(className, props, parent)
 	local o = Instance.new(className)
@@ -84,212 +91,487 @@ local function make(className, props, parent)
 	return o
 end
 
-local function corner(parent, radius)
-	make("UICorner", { CornerRadius = UDim.new(0, radius or 10) }, parent)
+-- скругление: без числа — полностью круглое (кружок или «таблетка»)
+local function round(parent, radius)
+	make("UICorner", { CornerRadius = radius and UDim.new(0, radius) or UDim.new(0.5, 0) }, parent)
 end
 
-local WHITE = Color3.new(1, 1, 1)
-local PANEL = Color3.fromRGB(25, 25, 35)
+-- обводка: border = true обводит рамку, иначе буквы
+local function outline(parent, thickness, color, border)
+	return make("UIStroke", {
+		Thickness = thickness,
+		Color = color or INK,
+		ApplyStrokeMode = border and Enum.ApplyStrokeMode.Border or Enum.ApplyStrokeMode.Contextual,
+	}, parent)
+end
 
--- Прогресс сверху по центру
-local progressBack = make("Frame", {
-	Size = UDim2.fromOffset(420, 34),
-	Position = UDim2.new(0.5, -210, 0, 14), -- на одной линии с кнопками меню Roblox
-	BackgroundColor3 = PANEL,
-	BackgroundTransparency = 0.15,
-	BorderSizePixel = 0,
+-- перелив сверху вниз
+local function gradient(parent, top, bottom)
+	return make("UIGradient", { Color = ColorSequence.new(top, bottom), Rotation = 90 }, parent)
+end
+local function setGradient(grad, colors)
+	grad.Color = ColorSequence.new(colors[1], colors[2])
+end
+
+-- надпись круглым шрифтом с тёмной обводкой
+local function label(parent, props, strokeThickness)
+	local t = Instance.new("TextLabel")
+	t.BackgroundTransparency = 1
+	t.Font = FONT
+	t.TextColor3 = WHITE
+	t.TextSize = 20
+	for k, v in pairs(props) do
+		t[k] = v
+	end
+	if strokeThickness ~= 0 then
+		outline(t, strokeThickness or 2.5)
+	end
+	t.Parent = parent
+	return t
+end
+
+-- значок-эмодзи (без обводки, чтобы не портить картинку)
+local function emoji(parent, props)
+	return label(parent, props, 0)
+end
+
+local function tween(obj, goal, time, style, direction, repeatCount, reverses)
+	local tw = TweenService:Create(obj, TweenInfo.new(
+		time,
+		style or Enum.EasingStyle.Quad,
+		direction or Enum.EasingDirection.Out,
+		repeatCount or 0,
+		reverses or false
+	), goal)
+	tw:Play()
+	return tw
+end
+
+-- «подпрыгивание»: резко больше и плавно назад
+local function pop(scale, size)
+	scale.Scale = size or 1.3
+	tween(scale, { Scale = 1 }, 0.4, Enum.EasingStyle.Back)
+end
+
+-- Цвета кнопок: верх и низ перелива
+local PALETTE = {
+	blue = { Color3.fromRGB(100, 180, 255), Color3.fromRGB(40, 95, 230) },
+	purple = { Color3.fromRGB(210, 140, 255), Color3.fromRGB(130, 60, 220) },
+	green = { Color3.fromRGB(130, 240, 120), Color3.fromRGB(35, 165, 70) },
+	orange = { Color3.fromRGB(255, 200, 90), Color3.fromRGB(240, 115, 35) },
+	red = { Color3.fromRGB(255, 120, 120), Color3.fromRGB(205, 45, 65) },
+	gold = { Color3.fromRGB(255, 230, 110), Color3.fromRGB(245, 145, 25) },
+	grey = { Color3.fromRGB(190, 190, 205), Color3.fromRGB(110, 110, 130) },
+}
+
+----------------------------------------------------------------
+-- Прогресс сверху: полоса с бегущим бликом, значок мира и клетчатый флажок
+----------------------------------------------------------------
+local topBar = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Size = UDim2.fromOffset(420, 40),
+	Position = UDim2.new(0.5, 10, 0, 12),
+	BackgroundColor3 = DARK_GLASS,
+	BackgroundTransparency = 0.25,
 }, gui)
-corner(progressBack, 17)
+round(topBar)
+outline(topBar, 3, WHITE, true)
+
 local progressFill = make("Frame", {
 	Size = UDim2.fromScale(0, 1),
-	BackgroundColor3 = Color3.fromRGB(70, 210, 90),
-	BorderSizePixel = 0,
-}, progressBack)
-corner(progressFill, 17)
-local progressText = make("TextLabel", {
-	Size = UDim2.fromScale(1, 1),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBlack,
-	TextSize = 20,
-	TextColor3 = WHITE,
-	TextStrokeTransparency = 0.3,
-	Text = "",
-	ZIndex = 2,
-}, progressBack)
-
--- Таймер и рекорд под прогрессом
-local timerLabel = make("TextLabel", {
-	Size = UDim2.fromOffset(420, 24),
-	Position = UDim2.new(0.5, -210, 0, 50),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBlack,
-	TextSize = 21,
-	TextColor3 = WHITE,
-	TextStrokeTransparency = 0.2,
-	Text = "",
-}, gui)
-local bestLabel = make("TextLabel", {
-	Size = UDim2.fromOffset(420, 18),
-	Position = UDim2.new(0.5, -210, 0, 74),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
-	TextSize = 15,
-	TextColor3 = Color3.fromRGB(255, 220, 90),
-	TextStrokeTransparency = 0.3,
-	Text = "",
-}, gui)
-
--- Панель слева: монеты и кубки
-local statsPanel = make("Frame", {
-	Size = UDim2.fromOffset(200, 78),
-	Position = UDim2.new(0, 12, 0.5, -162),
 	BackgroundColor3 = WHITE,
 	BorderSizePixel = 0,
-}, gui)
-corner(statsPanel, 16)
-make("UIGradient", {
-	Color = ColorSequence.new(Color3.fromRGB(70, 90, 190), Color3.fromRGB(35, 40, 105)),
-	Rotation = 90,
-}, statsPanel)
-make("UIStroke", { Color = Color3.fromRGB(255, 205, 60), Thickness = 2.5 }, statsPanel)
+	Visible = false,
+}, topBar)
+round(progressFill)
+make("UISizeConstraint", { MinSize = Vector2.new(40, 0) }, progressFill)
+local FILL = Color3.fromRGB(80, 225, 95)
+local FILL_SHINE = Color3.fromRGB(215, 255, 205)
+local fillGradient = make("UIGradient", {
+	Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, FILL),
+		ColorSequenceKeypoint.new(0.42, FILL),
+		ColorSequenceKeypoint.new(0.5, FILL_SHINE),
+		ColorSequenceKeypoint.new(0.58, FILL),
+		ColorSequenceKeypoint.new(1, FILL),
+	}),
+	Offset = Vector2.new(-1, 0),
+}, progressFill)
+tween(fillGradient, { Offset = Vector2.new(1, 0) }, 2.4, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1)
 
--- одна строка: значок слева, число справа; UIScale нужен, чтобы строка «подпрыгивала»
-local function statRow(y, valueColor)
+local progressText = label(topBar, {
+	Size = UDim2.fromScale(1, 1),
+	TextSize = 22,
+	Text = "",
+	ZIndex = 2,
+})
+
+-- кружок с номером мира слева
+local worldBadge = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Size = UDim2.fromOffset(54, 54),
+	Position = UDim2.new(0, 0, 0.5, 0),
+	BackgroundColor3 = WHITE,
+	ZIndex = 3,
+}, topBar)
+round(worldBadge)
+gradient(worldBadge, PALETTE.orange[1], PALETTE.orange[2])
+outline(worldBadge, 3, WHITE, true)
+local worldBadgeScale = make("UIScale", {}, worldBadge)
+label(worldBadge, { Size = UDim2.new(1, 0, 0, 14), Position = UDim2.fromOffset(0, 7), TextSize = 12, Text = "МИР", ZIndex = 4 }, 1.5)
+local worldNumber = label(worldBadge, { Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 19), TextSize = 28, Text = "1", ZIndex = 4 })
+
+-- флажок финиша справа
+local finishFlag = emoji(topBar, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Size = UDim2.fromOffset(46, 46),
+	Position = UDim2.new(1, 4, 0.5, -4),
+	TextSize = 38,
+	Rotation = 12,
+	Text = "🏁",
+	ZIndex = 3,
+})
+tween(finishFlag, { Rotation = -4 }, 0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+
+-- таймер в «таблетке» и рекорд под ним
+local timerPill = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Size = UDim2.fromOffset(220, 34),
+	Position = UDim2.new(0.5, 10, 0, 60),
+	BackgroundColor3 = DARK_GLASS,
+	BackgroundTransparency = 0.3,
+}, gui)
+round(timerPill)
+outline(timerPill, 2, WHITE, true)
+local timerLabel = label(timerPill, { Size = UDim2.fromScale(1, 1), TextSize = 22, Text = "" })
+local bestLabel = label(gui, {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Size = UDim2.fromOffset(300, 20),
+	Position = UDim2.new(0.5, 10, 0, 98),
+	TextSize = 17,
+	TextColor3 = Color3.fromRGB(255, 225, 100),
+	Text = "",
+}, 2)
+
+----------------------------------------------------------------
+-- Круглые кнопки слева: значок в цветном кружке и подпись снизу
+----------------------------------------------------------------
+local BUTTON_SIZE = 66
+local function roundButton(icon, caption, colors, x, y)
+	local holder = make("Frame", {
+		Size = UDim2.fromOffset(84, 96),
+		Position = UDim2.new(0, x, 0.5, y),
+		BackgroundTransparency = 1,
+	}, gui)
+	local scale = make("UIScale", {}, holder)
+	local button = make("TextButton", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Size = UDim2.fromOffset(BUTTON_SIZE, BUTTON_SIZE),
+		Position = UDim2.new(0.5, 0, 0, 0),
+		BackgroundColor3 = WHITE,
+		AutoButtonColor = false,
+		Text = "",
+	}, holder)
+	round(button)
+	local grad = gradient(button, colors[1], colors[2])
+	outline(button, 3, WHITE, true)
+	-- блик сверху, как на стеклянной кнопке
+	local gloss = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Size = UDim2.fromScale(0.62, 0.32),
+		Position = UDim2.fromScale(0.5, 0.08),
+		BackgroundColor3 = WHITE,
+		BackgroundTransparency = 0.72,
+	}, button)
+	round(gloss)
+	local iconLabel = emoji(button, { Size = UDim2.fromScale(1, 1), TextSize = 34, Text = icon })
+	local captionLabel = label(holder, {
+		Size = UDim2.new(1, 24, 0, 24),
+		Position = UDim2.new(0, -12, 0, BUTTON_SIZE + 2),
+		TextSize = 15,
+		Text = caption,
+	})
+	-- живые кнопки: растут под мышкой и проседают при нажатии
+	button.MouseEnter:Connect(function()
+		tween(scale, { Scale = 1.08 }, 0.15)
+	end)
+	button.MouseLeave:Connect(function()
+		tween(scale, { Scale = 1 }, 0.15)
+	end)
+	button.MouseButton1Down:Connect(function()
+		tween(scale, { Scale = 0.88 }, 0.08)
+	end)
+	button.MouseButton1Up:Connect(function()
+		tween(scale, { Scale = 1 }, 0.3, Enum.EasingStyle.Back)
+	end)
+	return { holder = holder, button = button, icon = iconLabel, caption = captionLabel, gradient = grad }
+end
+
+local shopUI = roundButton("🛒", "Кресла", PALETTE.blue, 10, -120)
+local musicUI = roundButton("🎵", "Музыка", PALETTE.purple, 94, -120)
+local checkpointUI = roundButton("🚩", "Чекпоинт", PALETTE.green, 10, -16)
+local lobbyUI = roundButton("🏠", "Лобби", PALETTE.orange, 94, -16)
+local shopButton = shopUI.button
+local musicButton = musicUI.button
+local checkpointButton = checkpointUI.button
+local lobbyButton = lobbyUI.button
+
+-- красный кружок «!» на кнопке кресел, когда хватает монет на новое
+local shopBadge = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Size = UDim2.fromOffset(26, 26),
+	Position = UDim2.new(0.5, BUTTON_SIZE / 2 - 6, 0, 6),
+	BackgroundColor3 = WHITE,
+	Visible = false,
+	ZIndex = 3,
+}, shopUI.holder)
+round(shopBadge)
+gradient(shopBadge, PALETTE.red[1], PALETTE.red[2])
+outline(shopBadge, 2, WHITE, true)
+label(shopBadge, { Size = UDim2.fromScale(1, 1), TextSize = 18, Text = "!", ZIndex = 4 }, 1.5)
+tween(shopBadge, { Position = UDim2.new(0.5, BUTTON_SIZE / 2 - 6, 0, 1) }, 0.5, Enum.EasingStyle.Sine,
+	Enum.EasingDirection.InOut, -1, true)
+
+-- вид кнопки музыки: "on", "off" или "none" (треки не добавлены)
+local function setMusicLook(state)
+	musicUI.icon.Text = state == "on" and "🎵" or "🔇"
+	musicUI.caption.Text = state == "none" and "Нет музыки" or (state == "on" and "Музыка" or "Без музыки")
+	setGradient(musicUI.gradient, state == "on" and PALETTE.purple or PALETTE.grey)
+end
+
+----------------------------------------------------------------
+-- Монеты и кубки внизу слева: крупные цифры с переливом
+----------------------------------------------------------------
+local function statRow(yFromBottom, valueTop, valueBottom, strokeColor)
 	local row = make("Frame", {
-		Size = UDim2.fromOffset(184, 32),
-		Position = UDim2.fromOffset(8, y),
+		AnchorPoint = Vector2.new(0, 1),
+		Size = UDim2.fromOffset(240, 50),
+		Position = UDim2.new(0, 12, 1, yFromBottom),
 		BackgroundTransparency = 1,
-	}, statsPanel)
-	local scale = make("UIScale", { Scale = 1 }, row)
-	local value = make("TextLabel", {
-		Size = UDim2.fromOffset(136, 32),
-		Position = UDim2.fromOffset(44, 0),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBlack,
-		TextSize = 26,
-		TextColor3 = valueColor,
-		TextStrokeTransparency = 0.5,
+	}, gui)
+	-- мягкая тёмная подложка, которая тает вправо
+	local back = make("Frame", {
+		Size = UDim2.new(1, -20, 0, 38),
+		Position = UDim2.fromOffset(22, 6),
+		BackgroundColor3 = DARK_GLASS,
+	}, row)
+	round(back)
+	make("UIGradient", { Transparency = NumberSequence.new(0.35, 1) }, back)
+	local scale = make("UIScale", {}, row)
+	local value = label(row, {
+		Size = UDim2.new(1, -62, 1, 0),
+		Position = UDim2.fromOffset(60, 0),
+		TextSize = 36,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Text = "0",
-	}, row)
+	}, 3)
+	value:FindFirstChildOfClass("UIStroke").Color = strokeColor
+	gradient(value, valueTop, valueBottom)
 	return row, value, scale
 end
 
--- монета: золотой круг с ободком и светлой серединой
-local coinRow, coinsValue, coinsScale = statRow(6, Color3.fromRGB(255, 225, 90))
+local cupRow, cupsValue, cupsScale = statRow(-66, Color3.fromRGB(255, 245, 170), Color3.fromRGB(255, 175, 40), Color3.fromRGB(110, 50, 0))
+emoji(cupRow, { AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.fromOffset(50, 50), Position = UDim2.new(0, 0, 0.5, 0), TextSize = 40, Text = "🏆" })
+
+local coinRow, coinsValue, coinsScale = statRow(-14, Color3.fromRGB(255, 250, 160), Color3.fromRGB(255, 200, 40), Color3.fromRGB(110, 60, 0))
+-- монета: золотой кружок с ободком и светлой серединой
 local coinIcon = make("Frame", {
-	Size = UDim2.fromOffset(30, 30),
-	Position = UDim2.fromOffset(4, 1),
-	BackgroundColor3 = Color3.fromRGB(255, 190, 30),
+	AnchorPoint = Vector2.new(0, 0.5),
+	Size = UDim2.fromOffset(44, 44),
+	Position = UDim2.new(0, 3, 0.5, 0),
+	BackgroundColor3 = WHITE,
 }, coinRow)
-corner(coinIcon, 15)
-make("UIStroke", { Color = Color3.fromRGB(190, 110, 0), Thickness = 2 }, coinIcon)
+round(coinIcon)
+gradient(coinIcon, Color3.fromRGB(255, 230, 100), Color3.fromRGB(235, 145, 20))
+outline(coinIcon, 3, Color3.fromRGB(150, 80, 0), true)
 local coinInner = make("Frame", {
-	Size = UDim2.fromOffset(16, 16),
-	Position = UDim2.fromOffset(7, 7),
-	BackgroundColor3 = Color3.fromRGB(255, 230, 120),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Size = UDim2.fromOffset(24, 24),
+	Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundColor3 = Color3.fromRGB(255, 225, 110),
 }, coinIcon)
-corner(coinInner, 8)
-make("UIStroke", { Color = Color3.fromRGB(220, 150, 0), Thickness = 1.5 }, coinInner)
+round(coinInner)
+outline(coinInner, 2, Color3.fromRGB(210, 130, 0), true)
+-- монета медленно «поворачивается»
+tween(coinIcon, { Rotation = 12 }, 1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 
--- кубок
-local cupRow, cupsValue, cupsScale = statRow(40, WHITE)
-make("TextLabel", {
-	Size = UDim2.fromOffset(38, 32),
-	BackgroundTransparency = 1,
-	TextSize = 26,
-	Text = "🏆",
-}, cupRow)
-
--- Кнопки слева
-local function sideButton(y, text, color)
-	local b = make("TextButton", {
-		Size = UDim2.fromOffset(200, 50),
-		Position = UDim2.new(0, 12, 0.5, y),
-		BackgroundColor3 = color,
-		Font = Enum.Font.GothamBlack,
-		TextSize = 20,
-		TextColor3 = WHITE,
-		Text = text,
-	}, gui)
-	corner(b)
-	return b
+-- «+10» вылетает над числом и тает
+local function floater(row, textValue, color)
+	local f = label(row, {
+		Size = UDim2.fromOffset(120, 30),
+		Position = UDim2.fromOffset(64, -6),
+		TextSize = 26,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = color,
+		Text = textValue,
+	}, 2.5)
+	local stroke = f:FindFirstChildOfClass("UIStroke")
+	tween(f, { Position = UDim2.fromOffset(64, -46), TextTransparency = 1 }, 1.1)
+	tween(stroke, { Transparency = 1 }, 1.1)
+	task.delay(1.2, function()
+		f:Destroy()
+	end)
 end
-local shopButton = sideButton(-76, "Кресла", Color3.fromRGB(60, 110, 220))
-local MUSIC_COLOR = Color3.fromRGB(150, 80, 210)
-local musicButton = sideButton(-18, "Музыка: вкл", MUSIC_COLOR)
-local checkpointButton = sideButton(40, "К чекпоинту", Color3.fromRGB(120, 120, 135))
-local lobbyButton = sideButton(98, "В лобби", Color3.fromRGB(200, 120, 40))
 
--- Сообщения (чекпоинт, финиш, покупка)
-local noteLabel = make("TextLabel", {
-	Size = UDim2.fromOffset(460, 56),
-	Position = UDim2.new(0.5, -230, 0.26, 0),
-	BackgroundColor3 = Color3.fromRGB(40, 150, 70),
-	Font = Enum.Font.GothamBlack,
-	TextSize = 22,
-	TextColor3 = WHITE,
-	TextWrapped = true,
-	Text = "",
+-- число плавно «докручивается» до нового значения
+local function counter(valueLabel, scale, row, attribute, floatColor)
+	local numberValue = Instance.new("NumberValue")
+	local shown = nil
+	numberValue.Changed:Connect(function(v)
+		valueLabel.Text = fmt(math.floor(v + 0.5))
+	end)
+	return function()
+		local target = player:GetAttribute(attribute) or 0
+		if target == shown then return end
+		if shown == nil then
+			numberValue.Value = target
+			valueLabel.Text = fmt(target)
+		else
+			if target > shown then
+				pop(scale, 1.2)
+				floater(row, "+" .. fmt(target - shown), floatColor)
+			end
+			tween(numberValue, { Value = target }, 0.7)
+		end
+		shown = target
+	end
+end
+local updateCoins = counter(coinsValue, coinsScale, coinRow, "Coins", Color3.fromRGB(255, 240, 120))
+local updateCups = counter(cupsValue, cupsScale, cupRow, "Wins", Color3.fromRGB(255, 200, 80))
+
+----------------------------------------------------------------
+-- Сообщения: выезжают слева над монетами, финиш — большой баннер с конфетти
+----------------------------------------------------------------
+local toast = make("Frame", {
+	AnchorPoint = Vector2.new(0, 1),
+	Size = UDim2.fromOffset(330, 46),
+	Position = UDim2.new(0, -360, 1, -128),
+	BackgroundColor3 = WHITE,
 	Visible = false,
 }, gui)
-corner(noteLabel, 12)
+round(toast)
+outline(toast, 2.5, WHITE, true)
+local toastGradient = gradient(toast, PALETTE.green[1], PALETTE.green[2])
+local toastText = label(toast, {
+	Size = UDim2.new(1, -24, 1, 0),
+	Position = UDim2.fromOffset(12, 0),
+	TextSize = 17,
+	TextWrapped = true,
+	Text = "",
+})
 
+local banner = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Size = UDim2.fromOffset(440, 92),
+	Position = UDim2.fromScale(0.5, 0.33),
+	BackgroundColor3 = WHITE,
+	Visible = false,
+	ZIndex = 20,
+}, gui)
+round(banner)
+outline(banner, 4, WHITE, true)
+gradient(banner, PALETTE.gold[1], PALETTE.gold[2])
+local bannerScale = make("UIScale", { Scale = 0 }, banner)
+local bannerText = label(banner, { Size = UDim2.fromScale(1, 1), TextSize = 34, TextWrapped = true, Text = "", ZIndex = 21 }, 3)
+
+local CONFETTI = {
+	Color3.fromRGB(255, 90, 150), Color3.fromRGB(90, 200, 255), Color3.fromRGB(255, 220, 70),
+	Color3.fromRGB(120, 235, 120), Color3.fromRGB(190, 130, 255), Color3.fromRGB(255, 150, 60),
+}
+local function confettiBurst()
+	for _ = 1, 45 do
+		local x = math.random()
+		local piece = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(math.random(8, 13), math.random(14, 22)),
+			Position = UDim2.new(x, 0, 0, -30),
+			Rotation = math.random(0, 360),
+			BackgroundColor3 = CONFETTI[math.random(#CONFETTI)],
+			BorderSizePixel = 0,
+			ZIndex = 30,
+		}, gui)
+		round(piece, 3)
+		local time = 1.8 + math.random() * 1.4
+		tween(piece, {
+			Position = UDim2.new(x + (math.random() - 0.5) * 0.25, 0, 1.1, 0),
+			Rotation = piece.Rotation + math.random(-600, 600),
+		}, time, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(time, function()
+			piece:Destroy()
+		end)
+	end
+end
+
+----------------------------------------------------------------
 -- Красная вспышка при падении
+----------------------------------------------------------------
 local flashFrame = make("Frame", {
 	Size = UDim2.fromScale(1, 1),
 	BackgroundColor3 = Color3.fromRGB(255, 40, 40),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	Visible = false,
-	ZIndex = 10,
+	ZIndex = 40,
 }, gui)
 
--- Магазин кресел
+----------------------------------------------------------------
+-- Магазин кресел: окно с плашкой-заголовком и карточками
+----------------------------------------------------------------
 local shopFrame = make("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromScale(0.5, 0.75),
-	BackgroundColor3 = PANEL,
-	BackgroundTransparency = 0.05,
+	Position = UDim2.fromScale(0.5, 0.53),
+	Size = UDim2.fromScale(0.55, 0.75),
+	BackgroundColor3 = WHITE,
 	Visible = false,
-	ZIndex = 5,
+	ZIndex = 10,
 }, gui)
-corner(shopFrame, 14)
-make("UISizeConstraint", { MinSize = Vector2.new(320, 240), MaxSize = Vector2.new(520, 440) }, shopFrame)
-make("TextLabel", {
-	Size = UDim2.new(1, -60, 0, 44),
-	Position = UDim2.fromOffset(16, 6),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBlack,
-	TextSize = 26,
-	TextColor3 = WHITE,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	Text = "Офисные кресла",
-	ZIndex = 5,
+round(shopFrame, 28)
+outline(shopFrame, 4, WHITE, true)
+gradient(shopFrame, Color3.fromRGB(85, 120, 235), Color3.fromRGB(45, 45, 140))
+make("UISizeConstraint", { MinSize = Vector2.new(340, 270), MaxSize = Vector2.new(540, 470) }, shopFrame)
+local shopScale = make("UIScale", {}, shopFrame)
+
+-- заголовок-плашка, наполовину выходит за верх окна
+local shopTitle = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Size = UDim2.fromOffset(260, 52),
+	Position = UDim2.new(0.5, 0, 0, 0),
+	BackgroundColor3 = WHITE,
+	ZIndex = 11,
 }, shopFrame)
+round(shopTitle)
+outline(shopTitle, 3.5, WHITE, true)
+gradient(shopTitle, PALETTE.gold[1], PALETTE.gold[2])
+label(shopTitle, { Size = UDim2.fromScale(1, 1), TextSize = 28, Text = "🛒 Кресла", ZIndex = 12 }, 3)
+
+-- круглая красная кнопка закрытия на углу
 local closeButton = make("TextButton", {
-	Size = UDim2.fromOffset(40, 40),
-	Position = UDim2.new(1, -48, 0, 8),
-	BackgroundColor3 = Color3.fromRGB(200, 60, 60),
-	Font = Enum.Font.GothamBlack,
-	TextSize = 22,
-	TextColor3 = WHITE,
-	Text = "X",
-	ZIndex = 5,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Size = UDim2.fromOffset(46, 46),
+	Position = UDim2.new(1, -16, 0, 16),
+	BackgroundColor3 = WHITE,
+	AutoButtonColor = false,
+	Text = "",
+	ZIndex = 12,
 }, shopFrame)
-corner(closeButton, 8)
+round(closeButton)
+gradient(closeButton, PALETTE.red[1], PALETTE.red[2])
+outline(closeButton, 3, WHITE, true)
+label(closeButton, { Size = UDim2.fromScale(1, 1), TextSize = 26, Text = "X", ZIndex = 13 }, 2)
+
 local list = make("ScrollingFrame", {
-	Size = UDim2.new(1, -20, 1, -64),
-	Position = UDim2.fromOffset(10, 56),
+	Size = UDim2.new(1, -28, 1, -62),
+	Position = UDim2.fromOffset(14, 42),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 6,
+	ScrollBarImageColor3 = WHITE,
 	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-	ZIndex = 5,
+	ZIndex = 11,
 }, shopFrame)
-make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+make("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+make("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingRight = UDim.new(0, 10) }, list)
 
 local chairDefs = {}
 for _, cfg in ipairs(shopFolder:GetChildren()) do
@@ -314,48 +596,91 @@ local function ownedSet()
 	return set
 end
 
+-- цвет кружка у карточки: от простого к дорогому
+local TIER_COLORS = {
+	{ Color3.fromRGB(160, 210, 255), Color3.fromRGB(70, 130, 230) },
+	{ Color3.fromRGB(215, 160, 110), Color3.fromRGB(140, 80, 40) },
+	{ Color3.fromRGB(255, 110, 120), Color3.fromRGB(180, 30, 50) },
+	{ Color3.fromRGB(120, 240, 255), Color3.fromRGB(0, 160, 220) },
+	PALETTE.gold,
+}
+
 local rowButtons = {}
-for _, def in ipairs(chairDefs) do
-	local row = make("Frame", {
-		Size = UDim2.new(1, -10, 0, 66),
-		BackgroundColor3 = Color3.fromRGB(45, 45, 60),
-		BorderSizePixel = 0,
+for index, def in ipairs(chairDefs) do
+	local card = make("Frame", {
+		Size = UDim2.new(1, 0, 0, 82),
+		BackgroundColor3 = WHITE,
+		BackgroundTransparency = 0.86,
 		LayoutOrder = def.Order,
-		ZIndex = 5,
+		ZIndex = 11,
 	}, list)
-	corner(row, 8)
-	make("TextLabel", {
-		Size = UDim2.new(1, -150, 0, 28),
-		Position = UDim2.fromOffset(12, 6),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
-		TextSize = 19,
-		TextColor3 = WHITE,
+	round(card, 20)
+	outline(card, 2, WHITE, true).Transparency = 0.4
+
+	local tier = TIER_COLORS[index] or PALETTE.grey
+	local badge = make("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Size = UDim2.fromOffset(60, 60),
+		Position = UDim2.new(0, 10, 0.5, 0),
+		BackgroundColor3 = WHITE,
+		ZIndex = 12,
+	}, card)
+	round(badge)
+	gradient(badge, tier[1], tier[2])
+	outline(badge, 2.5, WHITE, true)
+	emoji(badge, { Size = UDim2.fromScale(1, 1), TextSize = 32, Text = "💺", ZIndex = 13 })
+
+	label(card, {
+		Size = UDim2.new(1, -220, 0, 26),
+		Position = UDim2.fromOffset(80, 6),
+		TextSize = 22,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Text = def.Name,
-		ZIndex = 5,
-	}, row)
-	make("TextLabel", {
-		Size = UDim2.new(1, -150, 0, 22),
-		Position = UDim2.fromOffset(12, 36),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		TextSize = 15,
-		TextColor3 = Color3.fromRGB(190, 190, 205),
+		ZIndex = 12,
+	})
+	label(card, {
+		Size = UDim2.new(1, -220, 0, 18),
+		Position = UDim2.fromOffset(80, 33),
+		TextSize = 17,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		Text = string.format("Скорость %d  ·  Прыжок %d", def.Speed, def.Jump),
-		ZIndex = 5,
-	}, row)
-	local btn = make("TextButton", {
-		Size = UDim2.fromOffset(128, 48),
-		Position = UDim2.new(1, -138, 0.5, -24),
-		Font = Enum.Font.GothamBlack,
+		TextColor3 = Color3.fromRGB(255, 220, 80),
+		Text = string.rep("★", index),
+		ZIndex = 12,
+	}, 1.5)
+	label(card, {
+		Size = UDim2.new(1, -220, 0, 20),
+		Position = UDim2.fromOffset(80, 54),
 		TextSize = 16,
-		TextColor3 = WHITE,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = Color3.fromRGB(215, 230, 255),
+		Text = string.format("⚡ %d    ⬆ %d", def.Speed, def.Jump),
+		ZIndex = 12,
+	}, 1.5)
+
+	local btn = make("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(126, 50),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		BackgroundColor3 = WHITE,
+		AutoButtonColor = false,
 		Text = "",
-		ZIndex = 5,
-	}, row)
-	corner(btn, 8)
+		ZIndex = 12,
+	}, card)
+	round(btn)
+	local btnGradient = gradient(btn, PALETTE.green[1], PALETTE.green[2])
+	outline(btn, 2.5, WHITE, true)
+	local btnText = label(btn, { Size = UDim2.fromScale(1, 1), TextSize = 19, Text = "", ZIndex = 13 }, 2)
+	local btnScale = make("UIScale", {}, btn)
+	btn.MouseButton1Down:Connect(function()
+		tween(btnScale, { Scale = 0.9 }, 0.08)
+	end)
+	btn.MouseButton1Up:Connect(function()
+		tween(btnScale, { Scale = 1 }, 0.3, Enum.EasingStyle.Back)
+	end)
+	btn.MouseLeave:Connect(function()
+		tween(btnScale, { Scale = 1 }, 0.15)
+	end)
 	btn.Activated:Connect(function()
 		if ownedSet()[def.Id] then
 			chairRemote:FireServer("equip", def.Id)
@@ -363,124 +688,163 @@ for _, def in ipairs(chairDefs) do
 			chairRemote:FireServer("buy", def.Id)
 		end
 	end)
-	rowButtons[def.Id] = btn
+	rowButtons[def.Id] = { text = btnText, gradient = btnGradient }
 end
 
 local function updateShop()
 	local owned = ownedSet()
 	local equipped = player:GetAttribute("EquippedChair")
 	local coins = player:GetAttribute("Coins") or 0
+	local canBuySomething = false
 	for _, def in ipairs(chairDefs) do
-		local btn = rowButtons[def.Id]
+		local b = rowButtons[def.Id]
 		if def.Id == equipped then
-			btn.Text = "Выбрано"
-			btn.BackgroundColor3 = Color3.fromRGB(90, 90, 100)
+			b.text.Text = "✓ Выбрано"
+			setGradient(b.gradient, PALETTE.gold)
 		elseif owned[def.Id] then
-			btn.Text = "Выбрать"
-			btn.BackgroundColor3 = Color3.fromRGB(60, 110, 220)
+			b.text.Text = "Выбрать"
+			setGradient(b.gradient, PALETTE.blue)
 		else
-			btn.Text = "Купить\n" .. fmt(def.Price)
-			btn.BackgroundColor3 = coins >= def.Price and Color3.fromRGB(50, 170, 80) or Color3.fromRGB(110, 50, 50)
+			b.text.Text = "💰 " .. fmt(def.Price)
+			local affordable = coins >= def.Price
+			setGradient(b.gradient, affordable and PALETTE.green or PALETTE.grey)
+			canBuySomething = canBuySomething or affordable
 		end
 	end
+	shopBadge.Visible = canBuySomething
 end
 player.AttributeChanged:Connect(updateShop)
 updateShop()
 
-shopButton.Activated:Connect(function()
-	shopFrame.Visible = not shopFrame.Visible
-end)
-openShopRemote.OnClientEvent:Connect(function()
+-- окно открывается «пружинкой» и закрывается, сжимаясь
+local shopToken = 0
+local function openShop()
+	shopToken += 1
 	shopFrame.Visible = true
+	shopScale.Scale = 0.6
+	tween(shopScale, { Scale = 1 }, 0.35, Enum.EasingStyle.Back)
+end
+local function closeShop()
+	if not shopFrame.Visible then return end
+	shopToken += 1
+	local my = shopToken
+	tween(shopScale, { Scale = 0.6 }, 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	task.delay(0.15, function()
+		if my == shopToken then
+			shopFrame.Visible = false
+		end
+	end)
+end
+
+shopButton.Activated:Connect(function()
+	if shopFrame.Visible then
+		closeShop()
+	else
+		openShop()
+	end
 end)
+openShopRemote.OnClientEvent:Connect(openShop)
+closeButton.Activated:Connect(closeShop)
 lobbyButton.Activated:Connect(function()
 	goLobbyRemote:FireServer()
 end)
-closeButton.Activated:Connect(function()
-	shopFrame.Visible = false
+
+-- кнопка кресел покачивается, когда хватает монет на новое кресло
+task.spawn(function()
+	while true do
+		task.wait(3)
+		if shopBadge.Visible and not shopFrame.Visible then
+			for _, r in ipairs({ -14, 12, -8, 6, 0 }) do
+				tween(shopButton, { Rotation = r }, 0.09)
+				task.wait(0.09)
+			end
+		end
+	end
 end)
 
+----------------------------------------------------------------
 -- Сообщения от сервера
-local NOTE_COLORS = {
-	good = Color3.fromRGB(40, 150, 70),
-	bad = Color3.fromRGB(190, 50, 50),
-	finish = Color3.fromRGB(215, 155, 20),
-}
+----------------------------------------------------------------
+local TOAST_COLORS = { good = PALETTE.green, bad = PALETTE.red, finish = PALETTE.gold }
 local noteToken = 0
-notifyRemote.OnClientEvent:Connect(function(text, kind)
-	local big = kind == "finish"
-	-- обычные сообщения маленькие и слева под кнопками, чтобы не закрывать дорогу;
-	-- крупная плашка посередине только на финише
-	if big then
-		noteLabel.Size = UDim2.fromOffset(460, 60)
-		noteLabel.Position = UDim2.new(0.5, -230, 0.3, 0)
-	else
-		noteLabel.Size = UDim2.fromOffset(260, 44)
-		-- под кнопкой «В лобби», но не ниже края маленького экрана
-		local screenH = gui.AbsoluteSize.Y
-		noteLabel.Position = UDim2.fromOffset(12, math.max(0, math.min(screenH / 2 + 156, screenH - 56)))
-	end
-	noteLabel.TextSize = big and 24 or 16
-	noteLabel.BackgroundTransparency = big and 0 or 0.2
-	noteLabel.Text = text
-	noteLabel.BackgroundColor3 = NOTE_COLORS[kind] or NOTE_COLORS.good
-	noteLabel.Visible = true
+notifyRemote.OnClientEvent:Connect(function(textValue, kind)
 	noteToken += 1
 	local my = noteToken
-	task.delay(big and 4 or 1.5, function()
-		if my == noteToken then
-			noteLabel.Visible = false
-		end
+	if kind == "finish" then
+		-- большой баннер посередине: выпрыгивает, покачивается, сверху сыплется конфетти
+		bannerText.Text = textValue
+		banner.Visible = true
+		banner.Rotation = -8
+		bannerScale.Scale = 0
+		tween(bannerScale, { Scale = 1 }, 0.5, Enum.EasingStyle.Back)
+		tween(banner, { Rotation = 3 }, 0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, 3, true)
+		confettiBurst()
+		task.delay(3.6, function()
+			if my ~= noteToken then return end
+			tween(bannerScale, { Scale = 0 }, 0.25, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+			task.delay(0.25, function()
+				if my == noteToken then
+					banner.Visible = false
+				end
+			end)
+		end)
+		return
+	end
+	-- обычное сообщение выезжает слева над монетами, не закрывая дорогу
+	setGradient(toastGradient, TOAST_COLORS[kind] or PALETTE.green)
+	toastText.Text = textValue
+	toast.Visible = true
+	toast.Position = UDim2.new(0, -360, 1, -128)
+	tween(toast, { Position = UDim2.new(0, 12, 1, -128) }, 0.35, Enum.EasingStyle.Back)
+	task.delay(1.9, function()
+		if my ~= noteToken then return end
+		tween(toast, { Position = UDim2.new(0, -360, 1, -128) }, 0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(0.25, function()
+			if my == noteToken then
+				toast.Visible = false
+			end
+		end)
 	end)
 end)
 
--- Монеты и кубки: число подпрыгивает, когда растёт
-local shownCoins, shownCups = nil, nil
-local POP = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-local function pop(scale)
-	scale.Scale = 1.3
-	TweenService:Create(scale, POP, { Scale = 1 }):Play()
-end
-local function updateStats()
-	local coins = player:GetAttribute("Coins") or 0
-	local cups = player:GetAttribute("Wins") or 0
-	if coins ~= shownCoins then
-		if shownCoins and coins > shownCoins then pop(coinsScale) end
-		shownCoins = coins
-		coinsValue.Text = fmt(coins)
-	end
-	if cups ~= shownCups then
-		if shownCups and cups > shownCups then pop(cupsScale) end
-		shownCups = cups
-		cupsValue.Text = fmt(cups)
-	end
-end
-
+----------------------------------------------------------------
 -- Обновление надписей каждый кадр
+----------------------------------------------------------------
+local shownStage = nil
 RunService.Heartbeat:Connect(function()
 	local stage = currentStage()
 	local inLobby = currentLocation() == 0
 	local pct = TOTAL > 0 and math.clamp(stage / TOTAL, 0, 1) or 0
-	progressFill.Size = UDim2.fromScale(pct, 1)
-	progressText.Text = string.format("Мир 1 · Этап %d / %d · %d%%", stage, TOTAL, math.floor(pct * 100))
-	checkpointButton.Visible = not inLobby
-	lobbyButton.Visible = not inLobby
+	if stage ~= shownStage then
+		-- полоса плавно доезжает до нового значения, значок мира подпрыгивает
+		progressFill.Visible = pct > 0
+		tween(progressFill, { Size = UDim2.fromScale(pct, 1) }, shownStage and 0.6 or 0)
+		if shownStage and stage > shownStage then
+			pop(worldBadgeScale)
+		end
+		shownStage = stage
+	end
+	worldNumber.Text = "1"
+	progressText.Text = string.format("Этап %d / %d  ·  %d%%", stage, TOTAL, math.floor(pct * 100))
+	checkpointUI.holder.Visible = not inLobby
+	lobbyUI.holder.Visible = not inLobby
 
 	local started = player:GetAttribute("RunStart")
 	if inLobby then
-		timerLabel.Text = "Лобби · выбери мир"
+		timerLabel.Text = "🚪 Выбери мир"
 	elseif started then
-		timerLabel.Text = formatTime(Workspace:GetServerTimeNow() - started)
+		timerLabel.Text = "⏱ " .. formatTime(Workspace:GetServerTimeNow() - started)
 	elseif stage == 0 then
-		timerLabel.Text = "0:00.00"
+		timerLabel.Text = "⏱ 0:00.00"
 	else
-		timerLabel.Text = "--:--"
+		timerLabel.Text = "⏱ --:--"
 	end
 
 	local best = player:GetAttribute("BestTime") or 0
-	bestLabel.Text = best > 0 and ("Рекорд: " .. formatTime(best)) or "Рекорд: пока нет"
+	bestLabel.Text = best > 0 and ("🏆 Рекорд " .. formatTime(best)) or "Рекорд: пока нет"
 
-	updateStats()
+	updateCoins()
+	updateCups()
 end)
 
 ----------------------------------------------------------------
@@ -745,12 +1109,7 @@ task.spawn(function()
 end)
 
 local function updateMusicButton()
-	if #musicIds == 0 then
-		musicButton.Text = "Музыка: нет"
-	else
-		musicButton.Text = musicOn and "Музыка: вкл" or "Музыка: выкл"
-	end
-	musicButton.BackgroundColor3 = (musicOn and #musicIds > 0) and MUSIC_COLOR or Color3.fromRGB(110, 110, 125)
+	setMusicLook(#musicIds == 0 and "none" or (musicOn and "on" or "off"))
 end
 updateMusicButton()
 
