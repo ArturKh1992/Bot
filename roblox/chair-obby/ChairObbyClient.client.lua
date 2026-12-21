@@ -1,0 +1,543 @@
+-- ChairObbyClient: LocalScript в StarterPlayer > StarterPlayerScripts
+-- Интерфейс, движение препятствий, падения и поза «сидя в кресле».
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local chairRemote = remotes:WaitForChild("ChairAction")
+local notifyRemote = remotes:WaitForChild("Notify")
+local shopFolder = ReplicatedStorage:WaitForChild("ChairShop")
+local course = Workspace:WaitForChild("Course")
+local hazardsFolder = course:WaitForChild("Hazards")
+local checkpointsFolder = course:WaitForChild("Checkpoints")
+local startPad = course:WaitForChild("StartPad")
+
+local TOTAL = course:GetAttribute("TotalStages") or #checkpointsFolder:GetChildren()
+
+local SETTINGS = {
+	FallDepth = 30,     -- насколько ниже чекпоинта надо упасть, чтобы вернуться на него
+	HitboxBottom = 0.5, -- нижний край «зоны поражения» над полом (колёсики не считаются)
+	HitboxTop = 2.2,    -- верхний край относительно центра персонажа
+}
+
+----------------------------------------------------------------
+-- Вспомогательное
+----------------------------------------------------------------
+local function fmt(n)
+	local s = tostring(math.floor(n))
+	local formatted = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return (formatted:gsub("^,", ""))
+end
+
+local function formatTime(t)
+	return string.format("%d:%05.2f", math.floor(t / 60), t % 60)
+end
+
+local function currentStage()
+	return player:GetAttribute("Stage") or 0
+end
+
+local function respawnCFrame(stage)
+	local pad = (stage > 0 and checkpointsFolder:FindFirstChild("Checkpoint" .. stage)) or startPad
+	local top = pad.Position + Vector3.new(0, pad.Size.Y / 2 + 3.5, 0)
+	return CFrame.lookAt(top, top + Vector3.new(1, 0, 0))
+end
+
+----------------------------------------------------------------
+-- Интерфейс (создаётся кодом, руками НЕ рисовать)
+----------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "ChairObbyUI"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function make(className, props, parent)
+	local o = Instance.new(className)
+	for k, v in pairs(props) do
+		o[k] = v
+	end
+	o.Parent = parent
+	return o
+end
+
+local function corner(parent, radius)
+	make("UICorner", { CornerRadius = UDim.new(0, radius or 10) }, parent)
+end
+
+local WHITE = Color3.new(1, 1, 1)
+local PANEL = Color3.fromRGB(25, 25, 35)
+
+-- Прогресс сверху по центру
+local progressBack = make("Frame", {
+	Size = UDim2.fromOffset(420, 34),
+	Position = UDim2.new(0.5, -210, 0, 8),
+	BackgroundColor3 = PANEL,
+	BackgroundTransparency = 0.15,
+	BorderSizePixel = 0,
+}, gui)
+corner(progressBack, 17)
+local progressFill = make("Frame", {
+	Size = UDim2.fromScale(0, 1),
+	BackgroundColor3 = Color3.fromRGB(70, 210, 90),
+	BorderSizePixel = 0,
+}, progressBack)
+corner(progressFill, 17)
+local progressText = make("TextLabel", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 20,
+	TextColor3 = WHITE,
+	TextStrokeTransparency = 0.3,
+	Text = "",
+	ZIndex = 2,
+}, progressBack)
+
+-- Таймер и рекорд под прогрессом
+local timerLabel = make("TextLabel", {
+	Size = UDim2.fromOffset(420, 28),
+	Position = UDim2.new(0.5, -210, 0, 46),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 24,
+	TextColor3 = WHITE,
+	TextStrokeTransparency = 0.2,
+	Text = "",
+}, gui)
+local bestLabel = make("TextLabel", {
+	Size = UDim2.fromOffset(420, 20),
+	Position = UDim2.new(0.5, -210, 0, 74),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBold,
+	TextSize = 16,
+	TextColor3 = Color3.fromRGB(255, 220, 90),
+	TextStrokeTransparency = 0.3,
+	Text = "",
+}, gui)
+
+-- Панель слева: монеты, кубки и кнопки
+local statsLabel = make("TextLabel", {
+	Size = UDim2.fromOffset(200, 64),
+	Position = UDim2.new(0, 12, 0.5, -150),
+	BackgroundColor3 = PANEL,
+	BackgroundTransparency = 0.2,
+	Font = Enum.Font.GothamBold,
+	TextSize = 20,
+	TextColor3 = WHITE,
+	Text = "",
+}, gui)
+corner(statsLabel)
+
+local function sideButton(y, text, color)
+	local b = make("TextButton", {
+		Size = UDim2.fromOffset(200, 50),
+		Position = UDim2.new(0, 12, 0.5, y),
+		BackgroundColor3 = color,
+		Font = Enum.Font.GothamBlack,
+		TextSize = 20,
+		TextColor3 = WHITE,
+		Text = text,
+	}, gui)
+	corner(b)
+	return b
+end
+local shopButton = sideButton(-76, "Кресла", Color3.fromRGB(60, 110, 220))
+local checkpointButton = sideButton(-18, "К чекпоинту", Color3.fromRGB(120, 120, 135))
+
+-- Сообщения (чекпоинт, финиш, покупка)
+local noteLabel = make("TextLabel", {
+	Size = UDim2.fromOffset(460, 56),
+	Position = UDim2.new(0.5, -230, 0.26, 0),
+	BackgroundColor3 = Color3.fromRGB(40, 150, 70),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 22,
+	TextColor3 = WHITE,
+	TextWrapped = true,
+	Text = "",
+	Visible = false,
+}, gui)
+corner(noteLabel, 12)
+
+-- Красная вспышка при падении
+local flashFrame = make("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.fromRGB(255, 40, 40),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	Visible = false,
+	ZIndex = 10,
+}, gui)
+
+-- Магазин кресел
+local shopFrame = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(0.5, 0.75),
+	BackgroundColor3 = PANEL,
+	BackgroundTransparency = 0.05,
+	Visible = false,
+	ZIndex = 5,
+}, gui)
+corner(shopFrame, 14)
+make("UISizeConstraint", { MinSize = Vector2.new(320, 240), MaxSize = Vector2.new(520, 440) }, shopFrame)
+make("TextLabel", {
+	Size = UDim2.new(1, -60, 0, 44),
+	Position = UDim2.fromOffset(16, 6),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 26,
+	TextColor3 = WHITE,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "Офисные кресла",
+	ZIndex = 5,
+}, shopFrame)
+local closeButton = make("TextButton", {
+	Size = UDim2.fromOffset(40, 40),
+	Position = UDim2.new(1, -48, 0, 8),
+	BackgroundColor3 = Color3.fromRGB(200, 60, 60),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 22,
+	TextColor3 = WHITE,
+	Text = "X",
+	ZIndex = 5,
+}, shopFrame)
+corner(closeButton, 8)
+local list = make("ScrollingFrame", {
+	Size = UDim2.new(1, -20, 1, -64),
+	Position = UDim2.fromOffset(10, 56),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 6,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ZIndex = 5,
+}, shopFrame)
+make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+
+local chairDefs = {}
+for _, cfg in ipairs(shopFolder:GetChildren()) do
+	table.insert(chairDefs, {
+		Id = cfg.Name,
+		Name = cfg:GetAttribute("DisplayName") or cfg.Name,
+		Price = cfg:GetAttribute("Price") or 0,
+		Speed = cfg:GetAttribute("Speed") or 0,
+		Jump = cfg:GetAttribute("Jump") or 0,
+		Order = cfg:GetAttribute("Order") or 0,
+	})
+end
+table.sort(chairDefs, function(a, b)
+	return a.Order < b.Order
+end)
+
+local function ownedSet()
+	local set = {}
+	for id in string.gmatch(player:GetAttribute("OwnedChairs") or "", "[^,]+") do
+		set[id] = true
+	end
+	return set
+end
+
+local rowButtons = {}
+for _, def in ipairs(chairDefs) do
+	local row = make("Frame", {
+		Size = UDim2.new(1, -10, 0, 66),
+		BackgroundColor3 = Color3.fromRGB(45, 45, 60),
+		BorderSizePixel = 0,
+		LayoutOrder = def.Order,
+		ZIndex = 5,
+	}, list)
+	corner(row, 8)
+	make("TextLabel", {
+		Size = UDim2.new(1, -150, 0, 28),
+		Position = UDim2.fromOffset(12, 6),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		TextSize = 19,
+		TextColor3 = WHITE,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = def.Name,
+		ZIndex = 5,
+	}, row)
+	make("TextLabel", {
+		Size = UDim2.new(1, -150, 0, 22),
+		Position = UDim2.fromOffset(12, 36),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.Gotham,
+		TextSize = 15,
+		TextColor3 = Color3.fromRGB(190, 190, 205),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = string.format("Скорость %d  ·  Прыжок %d", def.Speed, def.Jump),
+		ZIndex = 5,
+	}, row)
+	local btn = make("TextButton", {
+		Size = UDim2.fromOffset(128, 48),
+		Position = UDim2.new(1, -138, 0.5, -24),
+		Font = Enum.Font.GothamBlack,
+		TextSize = 16,
+		TextColor3 = WHITE,
+		Text = "",
+		ZIndex = 5,
+	}, row)
+	corner(btn, 8)
+	btn.Activated:Connect(function()
+		if ownedSet()[def.Id] then
+			chairRemote:FireServer("equip", def.Id)
+		else
+			chairRemote:FireServer("buy", def.Id)
+		end
+	end)
+	rowButtons[def.Id] = btn
+end
+
+local function updateShop()
+	local owned = ownedSet()
+	local equipped = player:GetAttribute("EquippedChair")
+	local coins = player:GetAttribute("Coins") or 0
+	for _, def in ipairs(chairDefs) do
+		local btn = rowButtons[def.Id]
+		if def.Id == equipped then
+			btn.Text = "Выбрано"
+			btn.BackgroundColor3 = Color3.fromRGB(90, 90, 100)
+		elseif owned[def.Id] then
+			btn.Text = "Выбрать"
+			btn.BackgroundColor3 = Color3.fromRGB(60, 110, 220)
+		else
+			btn.Text = "Купить\n" .. fmt(def.Price)
+			btn.BackgroundColor3 = coins >= def.Price and Color3.fromRGB(50, 170, 80) or Color3.fromRGB(110, 50, 50)
+		end
+	end
+end
+player.AttributeChanged:Connect(updateShop)
+updateShop()
+
+shopButton.Activated:Connect(function()
+	shopFrame.Visible = not shopFrame.Visible
+end)
+closeButton.Activated:Connect(function()
+	shopFrame.Visible = false
+end)
+
+-- Сообщения от сервера
+local NOTE_COLORS = {
+	good = Color3.fromRGB(40, 150, 70),
+	bad = Color3.fromRGB(190, 50, 50),
+	finish = Color3.fromRGB(215, 155, 20),
+}
+local noteToken = 0
+notifyRemote.OnClientEvent:Connect(function(text, kind)
+	noteLabel.Text = text
+	noteLabel.BackgroundColor3 = NOTE_COLORS[kind] or NOTE_COLORS.good
+	noteLabel.Visible = true
+	noteToken += 1
+	local my = noteToken
+	task.delay(kind == "finish" and 4 or 2, function()
+		if my == noteToken then
+			noteLabel.Visible = false
+		end
+	end)
+end)
+
+-- Обновление надписей каждый кадр
+RunService.Heartbeat:Connect(function()
+	local stage = currentStage()
+	local pct = TOTAL > 0 and math.clamp(stage / TOTAL, 0, 1) or 0
+	progressFill.Size = UDim2.fromScale(pct, 1)
+	progressText.Text = string.format("Этап %d / %d   ·   %d%%", stage, TOTAL, math.floor(pct * 100))
+
+	local started = player:GetAttribute("RunStart")
+	if started then
+		timerLabel.Text = formatTime(Workspace:GetServerTimeNow() - started)
+	elseif stage == 0 then
+		timerLabel.Text = "0:00.00"
+	else
+		timerLabel.Text = "--:--"
+	end
+
+	local best = player:GetAttribute("BestTime") or 0
+	bestLabel.Text = best > 0 and ("Рекорд: " .. formatTime(best)) or "Рекорд: пока нет"
+
+	statsLabel.Text = string.format(
+		"Монеты: %s\nКубки: %s",
+		fmt(player:GetAttribute("Coins") or 0),
+		fmt(player:GetAttribute("Wins") or 0)
+	)
+end)
+
+----------------------------------------------------------------
+-- Движение препятствий (у всех игроков одинаково, по времени сервера)
+----------------------------------------------------------------
+local movers = {}
+local hazardActive = {} -- [деталь] = false, когда лазер выключен
+
+local function registerHazard(p)
+	if not p:IsA("BasePart") then return end
+	local kind = p:GetAttribute("Kind")
+	if not kind then return end
+	table.insert(movers, {
+		part = p,
+		base = p.CFrame,
+		kind = kind,
+		speed = p:GetAttribute("Speed") or 0,
+		phase = p:GetAttribute("Phase") or 0,
+		period = p:GetAttribute("Period") or 2,
+		amp = p:GetAttribute("Amplitude") or 0,
+		onFrac = p:GetAttribute("OnFraction") or 0.5,
+	})
+end
+for _, p in ipairs(hazardsFolder:GetDescendants()) do
+	registerHazard(p)
+end
+hazardsFolder.DescendantAdded:Connect(registerHazard)
+
+RunService.RenderStepped:Connect(function()
+	local now = Workspace:GetServerTimeNow()
+	for _, m in ipairs(movers) do
+		if m.kind == "Spinner" then
+			local angle = (m.speed * now + m.phase) % 360
+			m.part.CFrame = m.base * CFrame.Angles(0, math.rad(angle), 0)
+		elseif m.kind == "Slider" then
+			local s = math.sin(2 * math.pi * ((now / m.period + m.phase) % 1))
+			m.part.CFrame = m.base + Vector3.new(0, 0, m.amp * s)
+		elseif m.kind == "Laser" then
+			local on = ((now / m.period + m.phase) % 1) < m.onFrac
+			hazardActive[m.part] = on
+			m.part.Transparency = on and 0.25 or 0.9
+		end
+	end
+end)
+
+----------------------------------------------------------------
+-- Падения и столкновения
+----------------------------------------------------------------
+local hitbox = nil
+local respawning = false
+local overlap = OverlapParams.new()
+overlap.FilterType = Enum.RaycastFilterType.Include
+overlap.FilterDescendantsInstances = { hazardsFolder }
+
+local function flash()
+	flashFrame.Visible = true
+	flashFrame.BackgroundTransparency = 0.45
+	local tween = TweenService:Create(flashFrame, TweenInfo.new(0.4), { BackgroundTransparency = 1 })
+	tween.Completed:Connect(function()
+		flashFrame.Visible = false
+	end)
+	tween:Play()
+end
+
+local function respawn()
+	if respawning then return end
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+	respawning = true
+	char:PivotTo(respawnCFrame(currentStage()))
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	flash()
+	task.delay(0.4, function()
+		respawning = false
+	end)
+end
+
+checkpointButton.Activated:Connect(respawn)
+
+RunService.Heartbeat:Connect(function()
+	if respawning then return end
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+
+	-- упал вниз (проверяем, что именно падает, а не стоит после телепорта)
+	local cp = respawnCFrame(currentStage())
+	if hrp.Position.Y < cp.Position.Y - SETTINGS.FallDepth and hrp.AssemblyLinearVelocity.Y < -5 then
+		respawn()
+		return
+	end
+
+	-- задел препятствие
+	if hitbox and hitbox.Parent then
+		for _, p in ipairs(Workspace:GetPartsInPart(hitbox, overlap)) do
+			if hazardActive[p] ~= false then
+				respawn()
+				return
+			end
+		end
+	end
+end)
+
+----------------------------------------------------------------
+-- Персонаж: зона поражения и поза «сидя»
+----------------------------------------------------------------
+local function buildHitbox(char, hum, hrp)
+	if hitbox then
+		hitbox:Destroy()
+	end
+	local floorOffset = (hum.RigType == Enum.HumanoidRigType.R15) and (hum.HipHeight + hrp.Size.Y / 2) or 3
+	local bottom = -floorOffset + SETTINGS.HitboxBottom
+	local top = SETTINGS.HitboxTop
+	local hb = Instance.new("Part")
+	hb.Name = "Hitbox"
+	hb.Size = Vector3.new(2, top - bottom, 2)
+	hb.Transparency = 1
+	hb.CanCollide = false
+	hb.CanTouch = false
+	hb.CanQuery = false
+	hb.Massless = true
+	hb.CFrame = hrp.CFrame * CFrame.new(0, (top + bottom) / 2, 0)
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = hrp
+	w.Part1 = hb
+	w.Parent = hb
+	hb.Parent = char
+	hitbox = hb
+end
+
+local function playSit(char, hum)
+	local animator = hum:WaitForChild("Animator", 10)
+	if not animator then return end
+	-- берём стандартную анимацию сидения из скрипта Animate персонажа
+	local animate = char:WaitForChild("Animate", 5)
+	local sitValue = animate and animate:FindFirstChild("sit")
+	local source = sitValue and sitValue:FindFirstChildOfClass("Animation")
+	local id
+	if source and source.AnimationId ~= "" then
+		id = source.AnimationId
+	elseif hum.RigType == Enum.HumanoidRigType.R15 then
+		id = "rbxassetid://2506281703"
+	else
+		id = "rbxassetid://178130996"
+	end
+	local anim = Instance.new("Animation")
+	anim.AnimationId = id
+	local track = animator:LoadAnimation(anim)
+	track.Priority = Enum.AnimationPriority.Action
+	track.Looped = true
+	track:Play(0.1)
+end
+
+local function setupCharacter(char)
+	local hum = char:WaitForChild("Humanoid")
+	local hrp = char:WaitForChild("HumanoidRootPart")
+	buildHitbox(char, hum, hrp)
+	hum:GetPropertyChangedSignal("HipHeight"):Connect(function()
+		if player.Character == char then
+			buildHitbox(char, hum, hrp)
+		end
+	end)
+	playSit(char, hum)
+end
+
+player.CharacterAdded:Connect(setupCharacter)
+if player.Character then
+	task.spawn(setupCharacter, player.Character)
+end
