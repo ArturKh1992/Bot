@@ -605,6 +605,10 @@ checkpointsFolder.Parent = course
 local decor = Instance.new("Folder")
 decor.Name = "Decor"
 decor.Parent = course
+-- то, что двигается или исчезает, но само не опасно (мигающие плитки, конвейеры, тросы)
+local movers = Instance.new("Folder")
+movers.Name = "Movers"
+movers.Parent = course
 
 local W = CONFIG.TrackWidth
 local COLORS = {
@@ -1269,8 +1273,9 @@ local function puddles(len, count)
 	end
 end
 
--- Вращающаяся палка: надо перепрыгнуть (speed в градусах в секунду)
-local function spinner(len, speed, phase)
+-- Вращающаяся палка: надо перепрыгнуть (speed в градусах в секунду);
+-- cross = true добавляет вторую палку крестом, прыгать приходится дважды
+local function spinner(len, speed, phase, cross)
 	local startX = cx
 	slab(len)
 	local center = Vector3.new(startX + len / 2, cy, 0)
@@ -1292,6 +1297,18 @@ local function spinner(len, speed, phase)
 	bar:SetAttribute("Kind", "Spinner")
 	bar:SetAttribute("Speed", speed)
 	bar:SetAttribute("Phase", phase or 0)
+	if cross then
+		local bar2 = hazard({
+			Name = "Spinner",
+			Size = Vector3.new(0.8, 0.8, W + 2),
+			CFrame = CFrame.new(center + Vector3.new(0, 1.1, 0)),
+			Color = COLORS.danger,
+			Material = Enum.Material.Neon,
+		})
+		bar2:SetAttribute("Kind", "Spinner")
+		bar2:SetAttribute("Speed", speed)
+		bar2:SetAttribute("Phase", (phase or 0) + 90)
+	end
 end
 
 -- Ящики, которые ездят поперёк трассы (period в секундах)
@@ -1341,6 +1358,210 @@ local function lasers(len, count, period)
 				Color = COLORS.metal,
 				Material = Enum.Material.Metal,
 			}, decor)
+		end
+	end
+end
+
+-- Мигающие плитки: появляются и исчезают волной, надо бежать вместе с волной
+-- (period — полный цикл одной плитки в секундах)
+local function blinkers(count, period)
+	local gap, tileLen = 3, 8
+	for k = 1, count do
+		cx += gap
+		local tile = newPart({
+			Name = "Blinker",
+			Size = Vector3.new(tileLen, 1.2, 12),
+			CFrame = CFrame.new(cx + tileLen / 2, cy - 0.6, 0),
+			Color = Color3.fromRGB(80, 200, 255),
+			Material = Enum.Material.SmoothPlastic,
+		}, movers)
+		tile:SetAttribute("Kind", "Blinker")
+		tile:SetAttribute("Period", period)
+		tile:SetAttribute("Phase", -(k - 1) * 0.14) -- каждая следующая плитка включается чуть позже
+		tile:SetAttribute("OnFraction", 0.62)
+		cx += tileLen
+	end
+	cx += gap
+end
+
+-- Пресс: тяжёлая плита падает на дорогу и поднимается, проезжать надо, пока она вверху
+local function crushers(len, count, period)
+	local startX = cx
+	slab(len)
+	local step = len / (count + 1)
+	for k = 1, count do
+		local px = startX + step * k
+		-- жёлто-чёрная разметка на полу, где плита падает
+		for n = -2, 2 do
+			newPart({
+				Name = "Warning",
+				Size = Vector3.new(5, 0.05, W / 5),
+				CFrame = CFrame.new(px, cy + 0.03, n * W / 5),
+				Color = (n % 2 == 0) and Color3.fromRGB(255, 210, 0) or COLORS.dark,
+				Material = Enum.Material.SmoothPlastic,
+				CanCollide = false,
+			}, decor)
+		end
+		for _, sz in ipairs({ -1, 1 }) do
+			newPart({
+				Name = "PressPost",
+				Size = Vector3.new(1.5, 16, 1.5),
+				CFrame = CFrame.new(px, cy + 8, sz * (W / 2 + 1)),
+				Color = COLORS.metal,
+				Material = Enum.Material.Metal,
+			}, decor)
+		end
+		newPart({
+			Name = "PressBeam",
+			Size = Vector3.new(2, 1.5, W + 4),
+			CFrame = CFrame.new(px, cy + 16.5, 0),
+			Color = COLORS.metal,
+			Material = Enum.Material.Metal,
+		}, decor)
+		local head = hazard({
+			Name = "Crusher",
+			Size = Vector3.new(5, 3, W),
+			CFrame = CFrame.new(px, cy + 11.5, 0), -- верхнее положение
+			Color = COLORS.danger,
+			Material = Enum.Material.SmoothPlastic,
+		})
+		head:SetAttribute("Kind", "Crusher")
+		head:SetAttribute("Amplitude", 10)
+		head:SetAttribute("Period", period)
+		head:SetAttribute("Phase", (k - 1) * 0.33)
+	end
+end
+
+-- Качающиеся шары на тросах поперёк дороги
+local function pendulums(len, count, period)
+	local startX = cx
+	slab(len)
+	local step = len / (count + 1)
+	local ropeLen = 13
+	for k = 1, count do
+		local px = startX + step * k
+		local pivot = Vector3.new(px, cy + 16, 0)
+		for _, sz in ipairs({ -1, 1 }) do
+			newPart({
+				Name = "SwingPost",
+				Size = Vector3.new(1.2, 17, 1.2),
+				CFrame = CFrame.new(px, cy + 8.5, sz * (W / 2 + 2)),
+				Color = COLORS.metal,
+				Material = Enum.Material.Metal,
+			}, decor)
+		end
+		newPart({
+			Name = "SwingBeam",
+			Size = Vector3.new(1.2, 1.2, W + 5.2),
+			CFrame = CFrame.new(px, cy + 16.6, 0),
+			Color = COLORS.metal,
+			Material = Enum.Material.Metal,
+		}, decor)
+		local phase = (k - 1) * 0.5 / count
+		local rope = newPart({
+			Name = "Rope",
+			Size = Vector3.new(0.3, ropeLen, 0.3),
+			CFrame = CFrame.new(pivot - Vector3.new(0, ropeLen / 2, 0)),
+			Color = COLORS.dark,
+			CanCollide = false,
+		}, movers)
+		local ball = hazard({
+			Name = "Pendulum",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(4.5, 4.5, 4.5),
+			CFrame = CFrame.new(pivot - Vector3.new(0, ropeLen, 0)),
+			Color = COLORS.danger,
+			Material = Enum.Material.SmoothPlastic,
+		})
+		for _, part in ipairs({ rope, ball }) do
+			part:SetAttribute("Kind", "Pendulum")
+			part:SetAttribute("Pivot", pivot)
+			part:SetAttribute("Dist", part == rope and ropeLen / 2 or ropeLen)
+			part:SetAttribute("Amplitude", 50) -- градусов в каждую сторону
+			part:SetAttribute("Period", period)
+			part:SetAttribute("Phase", phase)
+		end
+	end
+end
+
+-- Конвейер для бумаг: сносит вбок, на середине меняет сторону
+local function conveyor(len, speed)
+	for half = 1, 2 do
+		local dir = (half == 1) and 1 or -1
+		local startX = cx
+		local belt = slab(len / 2, { name = "Conveyor", color = Color3.fromRGB(70, 70, 85), material = Enum.Material.DiamondPlate })
+		belt.Parent = movers
+		local push = Vector3.new(0, 0, dir * speed)
+		belt.AssemblyLinearVelocity = push
+		belt:SetAttribute("Kind", "Conveyor")
+		belt:SetAttribute("Push", push)
+		-- жёлтые стрелки показывают, куда сносит
+		for ax = startX + 4, cx - 3, 7 do
+			for az = -6, 6, 6 do
+				for _, side in ipairs({ -1, 1 }) do
+					newPart({
+						Name = "Arrow",
+						Size = Vector3.new(2.6, 0.06, 0.45),
+						CFrame = CFrame.new(ax + side * 0.85, cy + 0.04, az + dir * 0.5)
+							* CFrame.Angles(0, math.rad(45) * side * dir, 0),
+						Color = Color3.fromRGB(255, 210, 0),
+						Material = Enum.Material.Neon,
+						CanCollide = false,
+					}, decor)
+				end
+			end
+		end
+	end
+end
+
+-- Стопки бумаги: прыжки наискосок то влево, то вправо, на разной высоте
+local function stones(count, gap, size, spread)
+	local rises = { 0, 1, 2, 1 }
+	for k = 1, count do
+		cx += gap
+		local z = (k % 2 == 1) and spread or -spread
+		local rise = rises[(k - 1) % #rises + 1]
+		newPart({
+			Name = "PaperStack",
+			Size = Vector3.new(size, 2 + rise, size),
+			CFrame = CFrame.new(cx + size / 2, cy - 1 + rise / 2, z),
+			Color = Color3.fromRGB(250, 250, 245),
+			Material = Enum.Material.SmoothPlastic,
+		})
+		newPart({
+			Name = "Folder",
+			Size = Vector3.new(size - 0.6, 0.2, size - 0.6),
+			CFrame = CFrame.new(cx + size / 2, cy + rise + 0.1, z),
+			Color = PASTEL[(k - 1) % #PASTEL + 1],
+			Material = Enum.Material.SmoothPlastic,
+			CanCollide = false,
+		}, decor)
+		cx += size
+	end
+	cx += gap
+end
+
+-- Узкие доски змейкой: вдоль, поперёк, вдоль в другую сторону
+local function zigzag(count, segLen, width, offset)
+	for k = 1, count do
+		local z = (k % 2 == 1) and offset or -offset
+		newPart({
+			Name = "Plank",
+			Size = Vector3.new(segLen, 2, width),
+			CFrame = CFrame.new(cx + segLen / 2, cy - 1, z),
+			Color = COLORS.desk,
+			Material = Enum.Material.WoodPlanks,
+		})
+		cx += segLen
+		if k < count then
+			newPart({
+				Name = "Plank",
+				Size = Vector3.new(width, 2, 2 * offset + width),
+				CFrame = CFrame.new(cx + width / 2, cy - 1, 0),
+				Color = COLORS.desk,
+				Material = Enum.Material.WoodPlanks,
+			})
+			cx += width
 		end
 	end
 end
@@ -1443,29 +1664,31 @@ end)
 -- ЭТАПЫ. Каждая строка: что стоит на этапе; в конце каждого этапа ставится чекпоинт,
 -- в конце последнего — финиш. Можно менять, добавлять и переставлять строки.
 -- gaps(сколько столов, промежуток, длина стола), stairs(сколько, промежуток, подъём, длина),
--- spinner(длина, скорость, сдвиг), sliders(длина, сколько, период), lasers(длина, сколько, период),
--- puddles(длина, сколько), plank(длина, ширина), straight(длина)
+-- spinner(длина, скорость, сдвиг, крест?), sliders(длина, сколько, период), lasers(длина, сколько, период),
+-- puddles(длина, сколько), plank(длина, ширина), straight(длина),
+-- blinkers(сколько плиток, период), crushers(длина, сколько, период), pendulums(длина, сколько, период),
+-- conveyor(длина, скорость), stones(сколько, промежуток, размер, разброс), zigzag(сколько, длина, ширина, сдвиг)
 local STAGES = {
-	function() straight(20); gaps(2, 4.5, 12) end,                         -- 1
-	function() puddles(50, 4) end,                                         -- 2
-	function() gaps(3, 5.5, 10) end,                                       -- 3
-	function() spinner(30, 110, 0) end,                                    -- 4
-	function() stairs(4, 3.5, 3.5, 9) end,                                 -- 5
-	function() sliders(50, 3, 2.6) end,                                    -- 6
-	function() lasers(40, 2, 2.0) end,                                     -- 7
-	function() gaps(4, 6.5, 7) end,                                        -- 8
-	function() spinner(30, 130, 0); spinner(30, -130, 90) end,             -- 9
-	function() plank(40, 4) end,                                           -- 10
-	function() sliders(60, 4, 2.2) end,                                    -- 11
-	function() stairs(5, 4, 4, 7) end,                                     -- 12
-	function() lasers(55, 3, 1.8) end,                                     -- 13
-	function() puddles(70, 7) end,                                         -- 14
-	function() gaps(5, 7, 6) end,                                          -- 15
-	function() spinner(30, 150, 0); straight(6); spinner(30, 150, 45) end, -- 16
-	function() plank(50, 3.5) end,                                         -- 17
-	function() lasers(30, 1, 1.7); sliders(45, 3, 2) end,                  -- 18
-	function() stairs(3, 4, 3.5, 6); gaps(3, 7, 6) end,                    -- 19
-	function() spinner(30, 160, 0); lasers(30, 2, 1.7); gaps(2, 7, 7) end, -- 20 (финиш)
+	function() straight(16); gaps(3, 5, 10) end,                           -- 1  разминка
+	function() puddles(50, 5) end,                                         -- 2  лужи кофе
+	function() stones(6, 4, 6, 5) end,                                     -- 3  стопки бумаги
+	function() spinner(30, 120, 0) end,                                    -- 4  вертушка
+	function() blinkers(5, 3.2) end,                                       -- 5  мигающие плитки
+	function() stairs(4, 4, 3.5, 8) end,                                   -- 6  лестница из столов
+	function() sliders(50, 4, 2.2) end,                                    -- 7  ящики
+	function() conveyor(48, 12) end,                                       -- 8  конвейер
+	function() crushers(42, 3, 2.6) end,                                   -- 9  прессы
+	function() pendulums(42, 3, 3.0) end,                                  -- 10 качающиеся шары
+	function() plank(16, 6); lasers(45, 3, 1.8) end,                       -- 11 доска и лазеры
+	function() zigzag(4, 14, 5, 5) end,                                    -- 12 доски змейкой
+	function() spinner(34, 140, 0, true) end,                              -- 13 вертушка-крест
+	function() blinkers(7, 2.6) end,                                       -- 14 быстрые плитки
+	function() stones(7, 4.5, 5, 5.5) end,                                 -- 15 стопки выше и дальше
+	function() crushers(48, 4, 2.2) end,                                   -- 16 прессы чаще
+	function() zigzag(5, 12, 4.5, 6) end,                                  -- 17 змейка уже
+	function() conveyor(44, 16); sliders(40, 3, 2.0) end,                  -- 18 конвейер и ящики
+	function() pendulums(40, 3, 2.4); blinkers(4, 2.4) end,                -- 19 шары и плитки
+	function() spinner(34, 160, 0, true); crushers(30, 2, 2.0); gaps(2, 8, 6) end, -- 20 финиш
 }
 
 for i, build in ipairs(STAGES) do
@@ -1698,6 +1921,7 @@ local openShopRemote = remotes:WaitForChild("OpenShop")
 local shopFolder = ReplicatedStorage:WaitForChild("ChairShop")
 local course = Workspace:WaitForChild("Course")
 local hazardsFolder = course:WaitForChild("Hazards")
+local moversFolder = course:WaitForChild("Movers")
 local checkpointsFolder = course:WaitForChild("Checkpoints")
 local startPad = course:WaitForChild("StartPad")
 local lobby = Workspace:WaitForChild("Lobby")
@@ -1748,6 +1972,7 @@ end
 local gui = Instance.new("ScreenGui")
 gui.Name = "ChairObbyUI"
 gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true -- считаем от самого верха экрана, чтобы прогресс стоял у края
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local function make(className, props, parent)
@@ -1769,7 +1994,7 @@ local PANEL = Color3.fromRGB(25, 25, 35)
 -- Прогресс сверху по центру
 local progressBack = make("Frame", {
 	Size = UDim2.fromOffset(420, 34),
-	Position = UDim2.new(0.5, -210, 0, 8),
+	Position = UDim2.new(0.5, -210, 0, 14), -- на одной линии с кнопками меню Roblox
 	BackgroundColor3 = PANEL,
 	BackgroundTransparency = 0.15,
 	BorderSizePixel = 0,
@@ -1794,39 +2019,89 @@ local progressText = make("TextLabel", {
 
 -- Таймер и рекорд под прогрессом
 local timerLabel = make("TextLabel", {
-	Size = UDim2.fromOffset(420, 28),
-	Position = UDim2.new(0.5, -210, 0, 46),
+	Size = UDim2.fromOffset(420, 24),
+	Position = UDim2.new(0.5, -210, 0, 50),
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamBlack,
-	TextSize = 24,
+	TextSize = 21,
 	TextColor3 = WHITE,
 	TextStrokeTransparency = 0.2,
 	Text = "",
 }, gui)
 local bestLabel = make("TextLabel", {
-	Size = UDim2.fromOffset(420, 20),
+	Size = UDim2.fromOffset(420, 18),
 	Position = UDim2.new(0.5, -210, 0, 74),
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamBold,
-	TextSize = 16,
+	TextSize = 15,
 	TextColor3 = Color3.fromRGB(255, 220, 90),
 	TextStrokeTransparency = 0.3,
 	Text = "",
 }, gui)
 
--- Панель слева: монеты, кубки и кнопки
-local statsLabel = make("TextLabel", {
-	Size = UDim2.fromOffset(200, 64),
-	Position = UDim2.new(0, 12, 0.5, -150),
-	BackgroundColor3 = PANEL,
-	BackgroundTransparency = 0.2,
-	Font = Enum.Font.GothamBold,
-	TextSize = 20,
-	TextColor3 = WHITE,
-	Text = "",
+-- Панель слева: монеты и кубки
+local statsPanel = make("Frame", {
+	Size = UDim2.fromOffset(200, 78),
+	Position = UDim2.new(0, 12, 0.5, -162),
+	BackgroundColor3 = WHITE,
+	BorderSizePixel = 0,
 }, gui)
-corner(statsLabel)
+corner(statsPanel, 16)
+make("UIGradient", {
+	Color = ColorSequence.new(Color3.fromRGB(70, 90, 190), Color3.fromRGB(35, 40, 105)),
+	Rotation = 90,
+}, statsPanel)
+make("UIStroke", { Color = Color3.fromRGB(255, 205, 60), Thickness = 2.5 }, statsPanel)
 
+-- одна строка: значок слева, число справа; UIScale нужен, чтобы строка «подпрыгивала»
+local function statRow(y, valueColor)
+	local row = make("Frame", {
+		Size = UDim2.fromOffset(184, 32),
+		Position = UDim2.fromOffset(8, y),
+		BackgroundTransparency = 1,
+	}, statsPanel)
+	local scale = make("UIScale", { Scale = 1 }, row)
+	local value = make("TextLabel", {
+		Size = UDim2.fromOffset(136, 32),
+		Position = UDim2.fromOffset(44, 0),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBlack,
+		TextSize = 26,
+		TextColor3 = valueColor,
+		TextStrokeTransparency = 0.5,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "0",
+	}, row)
+	return row, value, scale
+end
+
+-- монета: золотой круг с ободком и светлой серединой
+local coinRow, coinsValue, coinsScale = statRow(6, Color3.fromRGB(255, 225, 90))
+local coinIcon = make("Frame", {
+	Size = UDim2.fromOffset(30, 30),
+	Position = UDim2.fromOffset(4, 1),
+	BackgroundColor3 = Color3.fromRGB(255, 190, 30),
+}, coinRow)
+corner(coinIcon, 15)
+make("UIStroke", { Color = Color3.fromRGB(190, 110, 0), Thickness = 2 }, coinIcon)
+local coinInner = make("Frame", {
+	Size = UDim2.fromOffset(16, 16),
+	Position = UDim2.fromOffset(7, 7),
+	BackgroundColor3 = Color3.fromRGB(255, 230, 120),
+}, coinIcon)
+corner(coinInner, 8)
+make("UIStroke", { Color = Color3.fromRGB(220, 150, 0), Thickness = 1.5 }, coinInner)
+
+-- кубок
+local cupRow, cupsValue, cupsScale = statRow(40, WHITE)
+make("TextLabel", {
+	Size = UDim2.fromOffset(38, 32),
+	BackgroundTransparency = 1,
+	TextSize = 26,
+	Text = "🏆",
+}, cupRow)
+
+-- Кнопки слева
 local function sideButton(y, text, color)
 	local b = make("TextButton", {
 		Size = UDim2.fromOffset(200, 50),
@@ -1841,26 +2116,8 @@ local function sideButton(y, text, color)
 	return b
 end
 local shopButton = sideButton(-76, "Кресла", Color3.fromRGB(60, 110, 220))
--- Музыка: кнопка вкл/выкл и громкость «−» / «+» в одном ряду
 local MUSIC_COLOR = Color3.fromRGB(150, 80, 210)
-local musicButton = sideButton(-18, "Музыка", MUSIC_COLOR)
-musicButton.Size = UDim2.fromOffset(120, 50)
-musicButton.TextSize = 17
-local function volumeButton(x, text)
-	local b = make("TextButton", {
-		Size = UDim2.fromOffset(36, 50),
-		Position = UDim2.new(0, x, 0.5, -18),
-		BackgroundColor3 = MUSIC_COLOR,
-		Font = Enum.Font.GothamBlack,
-		TextSize = 26,
-		TextColor3 = WHITE,
-		Text = text,
-	}, gui)
-	corner(b)
-	return b
-end
-local volumeDown = volumeButton(136, "-")
-local volumeUp = volumeButton(176, "+")
+local musicButton = sideButton(-18, "Музыка: вкл", MUSIC_COLOR)
 local checkpointButton = sideButton(40, "К чекпоинту", Color3.fromRGB(120, 120, 135))
 local lobbyButton = sideButton(98, "В лобби", Color3.fromRGB(200, 120, 40))
 
@@ -2077,6 +2334,28 @@ notifyRemote.OnClientEvent:Connect(function(text, kind)
 	end)
 end)
 
+-- Монеты и кубки: число подпрыгивает, когда растёт
+local shownCoins, shownCups = nil, nil
+local POP = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local function pop(scale)
+	scale.Scale = 1.3
+	TweenService:Create(scale, POP, { Scale = 1 }):Play()
+end
+local function updateStats()
+	local coins = player:GetAttribute("Coins") or 0
+	local cups = player:GetAttribute("Wins") or 0
+	if coins ~= shownCoins then
+		if shownCoins and coins > shownCoins then pop(coinsScale) end
+		shownCoins = coins
+		coinsValue.Text = fmt(coins)
+	end
+	if cups ~= shownCups then
+		if shownCups and cups > shownCups then pop(cupsScale) end
+		shownCups = cups
+		cupsValue.Text = fmt(cups)
+	end
+end
+
 -- Обновление надписей каждый кадр
 RunService.Heartbeat:Connect(function()
 	local stage = currentStage()
@@ -2101,11 +2380,7 @@ RunService.Heartbeat:Connect(function()
 	local best = player:GetAttribute("BestTime") or 0
 	bestLabel.Text = best > 0 and ("Рекорд: " .. formatTime(best)) or "Рекорд: пока нет"
 
-	statsLabel.Text = string.format(
-		"Монеты: %s\nКубки: %s",
-		fmt(player:GetAttribute("Coins") or 0),
-		fmt(player:GetAttribute("Wins") or 0)
-	)
+	updateStats()
 end)
 
 ----------------------------------------------------------------
@@ -2114,10 +2389,15 @@ end)
 local movers = {}
 local hazardActive = {} -- [деталь] = false, когда лазер выключен
 
-local function registerHazard(p)
+local function registerMover(p)
 	if not p:IsA("BasePart") then return end
 	local kind = p:GetAttribute("Kind")
 	if not kind then return end
+	if kind == "Conveyor" then
+		-- конвейер просто толкает, двигать его не нужно
+		p.AssemblyLinearVelocity = p:GetAttribute("Push") or Vector3.zero
+		return
+	end
 	table.insert(movers, {
 		part = p,
 		base = p.CFrame,
@@ -2127,26 +2407,66 @@ local function registerHazard(p)
 		period = p:GetAttribute("Period") or 2,
 		amp = p:GetAttribute("Amplitude") or 0,
 		onFrac = p:GetAttribute("OnFraction") or 0.5,
+		pivot = p:GetAttribute("Pivot"),
+		dist = p:GetAttribute("Dist") or 0,
+		color = p.Color,
 	})
 end
-for _, p in ipairs(hazardsFolder:GetDescendants()) do
-	registerHazard(p)
+for _, folder in ipairs({ hazardsFolder, moversFolder }) do
+	for _, p in ipairs(folder:GetDescendants()) do
+		registerMover(p)
+	end
+	folder.DescendantAdded:Connect(registerMover)
 end
-hazardsFolder.DescendantAdded:Connect(registerHazard)
+
+-- пресс: долго наверху, резко вниз, немного внизу, медленно вверх (0 — верх, 1 — низ)
+local function crusherDrop(u)
+	if u < 0.4 then
+		return 0
+	elseif u < 0.5 then
+		return (u - 0.4) / 0.1
+	elseif u < 0.7 then
+		return 1
+	end
+	return 1 - (u - 0.7) / 0.3
+end
+
+local BLINK_WARN = Color3.fromRGB(255, 90, 90)
 
 RunService.RenderStepped:Connect(function()
 	local now = Workspace:GetServerTimeNow()
 	for _, m in ipairs(movers) do
+		local u = (now / m.period + m.phase) % 1 -- где мы в цикле, от 0 до 1
 		if m.kind == "Spinner" then
 			local angle = (m.speed * now + m.phase) % 360
 			m.part.CFrame = m.base * CFrame.Angles(0, math.rad(angle), 0)
 		elseif m.kind == "Slider" then
-			local s = math.sin(2 * math.pi * ((now / m.period + m.phase) % 1))
-			m.part.CFrame = m.base + Vector3.new(0, 0, m.amp * s)
+			m.part.CFrame = m.base + Vector3.new(0, 0, m.amp * math.sin(2 * math.pi * u))
 		elseif m.kind == "Laser" then
-			local on = ((now / m.period + m.phase) % 1) < m.onFrac
+			local on = u < m.onFrac
 			hazardActive[m.part] = on
 			m.part.Transparency = on and 0.25 or 0.9
+		elseif m.kind == "Crusher" then
+			m.part.CFrame = m.base - Vector3.new(0, m.amp * crusherDrop(u), 0)
+		elseif m.kind == "Pendulum" and m.pivot then
+			local angle = math.rad(m.amp) * math.sin(2 * math.pi * u)
+			m.part.CFrame = CFrame.new(m.pivot) * CFrame.Angles(angle, 0, 0) * CFrame.new(0, -m.dist, 0)
+		elseif m.kind == "Blinker" then
+			-- плитка есть, пока u < onFrac; последние полсекунды мигает красным
+			local on = u < m.onFrac
+			local warn = on and (m.onFrac - u) * m.period < 0.5
+			m.part.CanCollide = on
+			if not on then
+				m.part.Transparency = 0.85
+				m.part.Color = m.color
+			elseif warn then
+				local flick = math.floor(now * 10) % 2 == 0
+				m.part.Transparency = flick and 0.15 or 0.5
+				m.part.Color = BLINK_WARN
+			else
+				m.part.Transparency = 0
+				m.part.Color = m.color
+			end
 		end
 	end
 end)
@@ -2281,8 +2601,7 @@ end
 ----------------------------------------------------------------
 -- ЗВУК: фоновая музыка, шорох колёсиков вместо шагов
 ----------------------------------------------------------------
-local musicVolume = 0.5 -- 0..1, кнопки «−» и «+» меняют по 10%
-local MUSIC_MAX = 0.6     -- громкость звука при 100%
+local MUSIC_VOLUME = 0.35
 local ROLL_VOLUME = 0.6
 
 local musicIds = {}
@@ -2292,56 +2611,57 @@ end
 
 local music = Instance.new("Sound")
 music.Name = "BackgroundMusic"
-music.Volume = musicVolume * MUSIC_MAX
+music.Volume = MUSIC_VOLUME
 music.Looped = #musicIds == 1
 music.Parent = SoundService
 local musicIndex = 0
 local musicOn = true
+local trackStarted = 0
 
 local function playNextTrack()
 	if #musicIds == 0 or not musicOn then return end
 	musicIndex = musicIndex % #musicIds + 1
 	music.SoundId = "rbxassetid://" .. musicIds[musicIndex]
+	music.TimePosition = 0
 	music:Play()
+	trackStarted = os.clock()
 end
 music.Ended:Connect(playNextTrack)
 playNextTrack()
 
+-- Запасная проверка раз в секунду: событие «трек закончился» иногда не приходит,
+-- тогда сами ставим следующий трек
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if musicOn and #musicIds > 1 and os.clock() - trackStarted > 3 then
+			local finished = not music.IsPlaying and not music.IsPaused
+			local atEnd = music.TimeLength > 0 and music.TimePosition >= music.TimeLength - 0.2
+			if finished or atEnd then
+				playNextTrack()
+			end
+		end
+	end
+end)
+
 local function updateMusicButton()
 	if #musicIds == 0 then
-		musicButton.Text = "Нет треков"
-	elseif not musicOn or musicVolume <= 0 then
-		musicButton.Text = "Музыка выкл"
+		musicButton.Text = "Музыка: нет"
 	else
-		musicButton.Text = string.format("Музыка %d%%", math.floor(musicVolume * 100 + 0.5))
+		musicButton.Text = musicOn and "Музыка: вкл" or "Музыка: выкл"
 	end
-	musicButton.BackgroundColor3 = (musicOn and musicVolume > 0 and #musicIds > 0) and MUSIC_COLOR
-		or Color3.fromRGB(110, 110, 125)
+	musicButton.BackgroundColor3 = (musicOn and #musicIds > 0) and MUSIC_COLOR or Color3.fromRGB(110, 110, 125)
 end
 updateMusicButton()
-
-local function changeVolume(delta)
-	musicVolume = math.clamp(math.floor((musicVolume + delta) * 10 + 0.5) / 10, 0, 1)
-	music.Volume = musicVolume * MUSIC_MAX
-	updateMusicButton()
-end
-volumeDown.Activated:Connect(function()
-	changeVolume(-0.1)
-end)
-volumeUp.Activated:Connect(function()
-	changeVolume(0.1)
-end)
 
 musicButton.Activated:Connect(function()
 	if #musicIds == 0 then return end
 	musicOn = not musicOn
-	if musicOn and musicVolume <= 0 then
-		changeVolume(0.5)
-	end
 	updateMusicButton()
 	if musicOn then
 		if music.IsPaused then
 			music:Resume()
+			trackStarted = os.clock()
 		else
 			playNextTrack()
 		end

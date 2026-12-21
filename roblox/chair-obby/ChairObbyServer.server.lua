@@ -591,6 +591,10 @@ checkpointsFolder.Parent = course
 local decor = Instance.new("Folder")
 decor.Name = "Decor"
 decor.Parent = course
+-- то, что двигается или исчезает, но само не опасно (мигающие плитки, конвейеры, тросы)
+local movers = Instance.new("Folder")
+movers.Name = "Movers"
+movers.Parent = course
 
 local W = CONFIG.TrackWidth
 local COLORS = {
@@ -1255,8 +1259,9 @@ local function puddles(len, count)
 	end
 end
 
--- Вращающаяся палка: надо перепрыгнуть (speed в градусах в секунду)
-local function spinner(len, speed, phase)
+-- Вращающаяся палка: надо перепрыгнуть (speed в градусах в секунду);
+-- cross = true добавляет вторую палку крестом, прыгать приходится дважды
+local function spinner(len, speed, phase, cross)
 	local startX = cx
 	slab(len)
 	local center = Vector3.new(startX + len / 2, cy, 0)
@@ -1278,6 +1283,18 @@ local function spinner(len, speed, phase)
 	bar:SetAttribute("Kind", "Spinner")
 	bar:SetAttribute("Speed", speed)
 	bar:SetAttribute("Phase", phase or 0)
+	if cross then
+		local bar2 = hazard({
+			Name = "Spinner",
+			Size = Vector3.new(0.8, 0.8, W + 2),
+			CFrame = CFrame.new(center + Vector3.new(0, 1.1, 0)),
+			Color = COLORS.danger,
+			Material = Enum.Material.Neon,
+		})
+		bar2:SetAttribute("Kind", "Spinner")
+		bar2:SetAttribute("Speed", speed)
+		bar2:SetAttribute("Phase", (phase or 0) + 90)
+	end
 end
 
 -- Ящики, которые ездят поперёк трассы (period в секундах)
@@ -1327,6 +1344,210 @@ local function lasers(len, count, period)
 				Color = COLORS.metal,
 				Material = Enum.Material.Metal,
 			}, decor)
+		end
+	end
+end
+
+-- Мигающие плитки: появляются и исчезают волной, надо бежать вместе с волной
+-- (period — полный цикл одной плитки в секундах)
+local function blinkers(count, period)
+	local gap, tileLen = 3, 8
+	for k = 1, count do
+		cx += gap
+		local tile = newPart({
+			Name = "Blinker",
+			Size = Vector3.new(tileLen, 1.2, 12),
+			CFrame = CFrame.new(cx + tileLen / 2, cy - 0.6, 0),
+			Color = Color3.fromRGB(80, 200, 255),
+			Material = Enum.Material.SmoothPlastic,
+		}, movers)
+		tile:SetAttribute("Kind", "Blinker")
+		tile:SetAttribute("Period", period)
+		tile:SetAttribute("Phase", -(k - 1) * 0.14) -- каждая следующая плитка включается чуть позже
+		tile:SetAttribute("OnFraction", 0.62)
+		cx += tileLen
+	end
+	cx += gap
+end
+
+-- Пресс: тяжёлая плита падает на дорогу и поднимается, проезжать надо, пока она вверху
+local function crushers(len, count, period)
+	local startX = cx
+	slab(len)
+	local step = len / (count + 1)
+	for k = 1, count do
+		local px = startX + step * k
+		-- жёлто-чёрная разметка на полу, где плита падает
+		for n = -2, 2 do
+			newPart({
+				Name = "Warning",
+				Size = Vector3.new(5, 0.05, W / 5),
+				CFrame = CFrame.new(px, cy + 0.03, n * W / 5),
+				Color = (n % 2 == 0) and Color3.fromRGB(255, 210, 0) or COLORS.dark,
+				Material = Enum.Material.SmoothPlastic,
+				CanCollide = false,
+			}, decor)
+		end
+		for _, sz in ipairs({ -1, 1 }) do
+			newPart({
+				Name = "PressPost",
+				Size = Vector3.new(1.5, 16, 1.5),
+				CFrame = CFrame.new(px, cy + 8, sz * (W / 2 + 1)),
+				Color = COLORS.metal,
+				Material = Enum.Material.Metal,
+			}, decor)
+		end
+		newPart({
+			Name = "PressBeam",
+			Size = Vector3.new(2, 1.5, W + 4),
+			CFrame = CFrame.new(px, cy + 16.5, 0),
+			Color = COLORS.metal,
+			Material = Enum.Material.Metal,
+		}, decor)
+		local head = hazard({
+			Name = "Crusher",
+			Size = Vector3.new(5, 3, W),
+			CFrame = CFrame.new(px, cy + 11.5, 0), -- верхнее положение
+			Color = COLORS.danger,
+			Material = Enum.Material.SmoothPlastic,
+		})
+		head:SetAttribute("Kind", "Crusher")
+		head:SetAttribute("Amplitude", 10)
+		head:SetAttribute("Period", period)
+		head:SetAttribute("Phase", (k - 1) * 0.33)
+	end
+end
+
+-- Качающиеся шары на тросах поперёк дороги
+local function pendulums(len, count, period)
+	local startX = cx
+	slab(len)
+	local step = len / (count + 1)
+	local ropeLen = 13
+	for k = 1, count do
+		local px = startX + step * k
+		local pivot = Vector3.new(px, cy + 16, 0)
+		for _, sz in ipairs({ -1, 1 }) do
+			newPart({
+				Name = "SwingPost",
+				Size = Vector3.new(1.2, 17, 1.2),
+				CFrame = CFrame.new(px, cy + 8.5, sz * (W / 2 + 2)),
+				Color = COLORS.metal,
+				Material = Enum.Material.Metal,
+			}, decor)
+		end
+		newPart({
+			Name = "SwingBeam",
+			Size = Vector3.new(1.2, 1.2, W + 5.2),
+			CFrame = CFrame.new(px, cy + 16.6, 0),
+			Color = COLORS.metal,
+			Material = Enum.Material.Metal,
+		}, decor)
+		local phase = (k - 1) * 0.5 / count
+		local rope = newPart({
+			Name = "Rope",
+			Size = Vector3.new(0.3, ropeLen, 0.3),
+			CFrame = CFrame.new(pivot - Vector3.new(0, ropeLen / 2, 0)),
+			Color = COLORS.dark,
+			CanCollide = false,
+		}, movers)
+		local ball = hazard({
+			Name = "Pendulum",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(4.5, 4.5, 4.5),
+			CFrame = CFrame.new(pivot - Vector3.new(0, ropeLen, 0)),
+			Color = COLORS.danger,
+			Material = Enum.Material.SmoothPlastic,
+		})
+		for _, part in ipairs({ rope, ball }) do
+			part:SetAttribute("Kind", "Pendulum")
+			part:SetAttribute("Pivot", pivot)
+			part:SetAttribute("Dist", part == rope and ropeLen / 2 or ropeLen)
+			part:SetAttribute("Amplitude", 50) -- градусов в каждую сторону
+			part:SetAttribute("Period", period)
+			part:SetAttribute("Phase", phase)
+		end
+	end
+end
+
+-- Конвейер для бумаг: сносит вбок, на середине меняет сторону
+local function conveyor(len, speed)
+	for half = 1, 2 do
+		local dir = (half == 1) and 1 or -1
+		local startX = cx
+		local belt = slab(len / 2, { name = "Conveyor", color = Color3.fromRGB(70, 70, 85), material = Enum.Material.DiamondPlate })
+		belt.Parent = movers
+		local push = Vector3.new(0, 0, dir * speed)
+		belt.AssemblyLinearVelocity = push
+		belt:SetAttribute("Kind", "Conveyor")
+		belt:SetAttribute("Push", push)
+		-- жёлтые стрелки показывают, куда сносит
+		for ax = startX + 4, cx - 3, 7 do
+			for az = -6, 6, 6 do
+				for _, side in ipairs({ -1, 1 }) do
+					newPart({
+						Name = "Arrow",
+						Size = Vector3.new(2.6, 0.06, 0.45),
+						CFrame = CFrame.new(ax + side * 0.85, cy + 0.04, az + dir * 0.5)
+							* CFrame.Angles(0, math.rad(45) * side * dir, 0),
+						Color = Color3.fromRGB(255, 210, 0),
+						Material = Enum.Material.Neon,
+						CanCollide = false,
+					}, decor)
+				end
+			end
+		end
+	end
+end
+
+-- Стопки бумаги: прыжки наискосок то влево, то вправо, на разной высоте
+local function stones(count, gap, size, spread)
+	local rises = { 0, 1, 2, 1 }
+	for k = 1, count do
+		cx += gap
+		local z = (k % 2 == 1) and spread or -spread
+		local rise = rises[(k - 1) % #rises + 1]
+		newPart({
+			Name = "PaperStack",
+			Size = Vector3.new(size, 2 + rise, size),
+			CFrame = CFrame.new(cx + size / 2, cy - 1 + rise / 2, z),
+			Color = Color3.fromRGB(250, 250, 245),
+			Material = Enum.Material.SmoothPlastic,
+		})
+		newPart({
+			Name = "Folder",
+			Size = Vector3.new(size - 0.6, 0.2, size - 0.6),
+			CFrame = CFrame.new(cx + size / 2, cy + rise + 0.1, z),
+			Color = PASTEL[(k - 1) % #PASTEL + 1],
+			Material = Enum.Material.SmoothPlastic,
+			CanCollide = false,
+		}, decor)
+		cx += size
+	end
+	cx += gap
+end
+
+-- Узкие доски змейкой: вдоль, поперёк, вдоль в другую сторону
+local function zigzag(count, segLen, width, offset)
+	for k = 1, count do
+		local z = (k % 2 == 1) and offset or -offset
+		newPart({
+			Name = "Plank",
+			Size = Vector3.new(segLen, 2, width),
+			CFrame = CFrame.new(cx + segLen / 2, cy - 1, z),
+			Color = COLORS.desk,
+			Material = Enum.Material.WoodPlanks,
+		})
+		cx += segLen
+		if k < count then
+			newPart({
+				Name = "Plank",
+				Size = Vector3.new(width, 2, 2 * offset + width),
+				CFrame = CFrame.new(cx + width / 2, cy - 1, 0),
+				Color = COLORS.desk,
+				Material = Enum.Material.WoodPlanks,
+			})
+			cx += width
 		end
 	end
 end
@@ -1429,29 +1650,31 @@ end)
 -- ЭТАПЫ. Каждая строка: что стоит на этапе; в конце каждого этапа ставится чекпоинт,
 -- в конце последнего — финиш. Можно менять, добавлять и переставлять строки.
 -- gaps(сколько столов, промежуток, длина стола), stairs(сколько, промежуток, подъём, длина),
--- spinner(длина, скорость, сдвиг), sliders(длина, сколько, период), lasers(длина, сколько, период),
--- puddles(длина, сколько), plank(длина, ширина), straight(длина)
+-- spinner(длина, скорость, сдвиг, крест?), sliders(длина, сколько, период), lasers(длина, сколько, период),
+-- puddles(длина, сколько), plank(длина, ширина), straight(длина),
+-- blinkers(сколько плиток, период), crushers(длина, сколько, период), pendulums(длина, сколько, период),
+-- conveyor(длина, скорость), stones(сколько, промежуток, размер, разброс), zigzag(сколько, длина, ширина, сдвиг)
 local STAGES = {
-	function() straight(20); gaps(2, 4.5, 12) end,                         -- 1
-	function() puddles(50, 4) end,                                         -- 2
-	function() gaps(3, 5.5, 10) end,                                       -- 3
-	function() spinner(30, 110, 0) end,                                    -- 4
-	function() stairs(4, 3.5, 3.5, 9) end,                                 -- 5
-	function() sliders(50, 3, 2.6) end,                                    -- 6
-	function() lasers(40, 2, 2.0) end,                                     -- 7
-	function() gaps(4, 6.5, 7) end,                                        -- 8
-	function() spinner(30, 130, 0); spinner(30, -130, 90) end,             -- 9
-	function() plank(40, 4) end,                                           -- 10
-	function() sliders(60, 4, 2.2) end,                                    -- 11
-	function() stairs(5, 4, 4, 7) end,                                     -- 12
-	function() lasers(55, 3, 1.8) end,                                     -- 13
-	function() puddles(70, 7) end,                                         -- 14
-	function() gaps(5, 7, 6) end,                                          -- 15
-	function() spinner(30, 150, 0); straight(6); spinner(30, 150, 45) end, -- 16
-	function() plank(50, 3.5) end,                                         -- 17
-	function() lasers(30, 1, 1.7); sliders(45, 3, 2) end,                  -- 18
-	function() stairs(3, 4, 3.5, 6); gaps(3, 7, 6) end,                    -- 19
-	function() spinner(30, 160, 0); lasers(30, 2, 1.7); gaps(2, 7, 7) end, -- 20 (финиш)
+	function() straight(16); gaps(3, 5, 10) end,                           -- 1  разминка
+	function() puddles(50, 5) end,                                         -- 2  лужи кофе
+	function() stones(6, 4, 6, 5) end,                                     -- 3  стопки бумаги
+	function() spinner(30, 120, 0) end,                                    -- 4  вертушка
+	function() blinkers(5, 3.2) end,                                       -- 5  мигающие плитки
+	function() stairs(4, 4, 3.5, 8) end,                                   -- 6  лестница из столов
+	function() sliders(50, 4, 2.2) end,                                    -- 7  ящики
+	function() conveyor(48, 12) end,                                       -- 8  конвейер
+	function() crushers(42, 3, 2.6) end,                                   -- 9  прессы
+	function() pendulums(42, 3, 3.0) end,                                  -- 10 качающиеся шары
+	function() plank(16, 6); lasers(45, 3, 1.8) end,                       -- 11 доска и лазеры
+	function() zigzag(4, 14, 5, 5) end,                                    -- 12 доски змейкой
+	function() spinner(34, 140, 0, true) end,                              -- 13 вертушка-крест
+	function() blinkers(7, 2.6) end,                                       -- 14 быстрые плитки
+	function() stones(7, 4.5, 5, 5.5) end,                                 -- 15 стопки выше и дальше
+	function() crushers(48, 4, 2.2) end,                                   -- 16 прессы чаще
+	function() zigzag(5, 12, 4.5, 6) end,                                  -- 17 змейка уже
+	function() conveyor(44, 16); sliders(40, 3, 2.0) end,                  -- 18 конвейер и ящики
+	function() pendulums(40, 3, 2.4); blinkers(4, 2.4) end,                -- 19 шары и плитки
+	function() spinner(34, 160, 0, true); crushers(30, 2, 2.0); gaps(2, 8, 6) end, -- 20 финиш
 }
 
 for i, build in ipairs(STAGES) do
