@@ -837,12 +837,14 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 ----------------------------------------------------------------
--- Значки миров над дверями медленно крутятся
+-- Значки миров над дверями и большие офисные вещи у трассы медленно крутятся
 ----------------------------------------------------------------
 local spinners = {}
-for _, d in ipairs(Workspace:WaitForChild("Lobby"):GetDescendants()) do
-	if d:IsA("Model") and d:GetAttribute("SpinSpeed") then
-		table.insert(spinners, { model = d, pivot = d:GetPivot(), speed = math.rad(d:GetAttribute("SpinSpeed")) })
+for _, folder in ipairs({ lobby, course:WaitForChild("Decor") }) do
+	for _, d in ipairs(folder:GetDescendants()) do
+		if d:IsA("Model") and d:GetAttribute("SpinSpeed") then
+			table.insert(spinners, { model = d, pivot = d:GetPivot(), speed = math.rad(d:GetAttribute("SpinSpeed")) })
+		end
 	end
 end
 RunService.RenderStepped:Connect(function()

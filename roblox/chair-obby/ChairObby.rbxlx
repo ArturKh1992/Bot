@@ -139,6 +139,16 @@ colorFx.Saturation = 0.25
 colorFx.Contrast = 0.08
 colorFx.Brightness = 0.02
 colorFx.Parent = Lighting
+-- лёгкая голубая дымка: дальние части трассы мягко тают в небе
+local air = Lighting:FindFirstChild("ChairObbyAir") or Instance.new("Atmosphere")
+air.Name = "ChairObbyAir"
+air.Density = 0.22
+air.Offset = 0.1
+air.Color = Color3.fromRGB(205, 228, 255)
+air.Decay = Color3.fromRGB(130, 175, 235)
+air.Glare = 0.2
+air.Haze = 1
+air.Parent = Lighting
 
 ----------------------------------------------------------------
 -- Общие вещи
@@ -665,11 +675,32 @@ local function label(parent, text, color, offsetY, width, height)
 	return t
 end
 
--- Надпись на грани детали (вывеска)
-local function sign(part, face, text, color)
+-- Ширина и высота грани детали в studs
+local function faceSize(part, face)
+	local size = part.Size
+	if face == Enum.NormalId.Left or face == Enum.NormalId.Right then
+		return size.Z, size.Y
+	elseif face == Enum.NormalId.Top or face == Enum.NormalId.Bottom then
+		return size.X, size.Z
+	end
+	return size.X, size.Y
+end
+
+-- Холст надписи подгоняется под грань: буквы не растягиваются и не мельчают.
+-- canvasHeight — сколько точек по высоте (крупный текст в Roblox не больше 100 точек)
+local function surfaceGui(part, face, canvasHeight)
+	local _, h = faceSize(part, face)
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = (canvasHeight or 150) / h
 	gui.Parent = part
+	return gui
+end
+
+-- Надпись на грани детали (вывеска)
+local function sign(part, face, text, color)
+	local gui = surfaceGui(part, face)
 	local t = Instance.new("TextLabel")
 	t.Size = UDim2.fromScale(1, 1)
 	t.BackgroundTransparency = 1
@@ -915,9 +946,7 @@ for i, world in ipairs(WORLDS) do
 	end
 
 	-- надпись прямо на проходе
-	local doorGui = Instance.new("SurfaceGui")
-	doorGui.Face = Enum.NormalId.Left
-	doorGui.Parent = portal
+	local doorGui = surfaceGui(portal, Enum.NormalId.Left, 420)
 	local doorText = Instance.new("TextLabel")
 	doorText.Size = UDim2.fromScale(1, 0.38)
 	doorText.Position = UDim2.fromScale(0, 0.04)
@@ -1062,9 +1091,7 @@ newPart({
 	Material = Enum.Material.Neon,
 }, lobby)
 do
-	local gui = Instance.new("SurfaceGui")
-	gui.Face = Enum.NormalId.Left -- смотрит на игроков в лобби
-	gui.Parent = board
+	local gui = surfaceGui(board, Enum.NormalId.Left, 450) -- смотрит на игроков в лобби
 	local title = Instance.new("TextLabel")
 	title.Size = UDim2.fromScale(1, 0.17)
 	title.BackgroundTransparency = 1
@@ -1176,9 +1203,7 @@ local function whiteboard(pos)
 	end
 	local wb = newPart({ Name = "Whiteboard", Size = Vector3.new(9, 4.5, 0.2), CFrame = CFrame.new(pos + Vector3.new(0, 4.5, 0)),
 		Color = WHITE }, office)
-	local gui = Instance.new("SurfaceGui")
-	gui.Face = Enum.NormalId.Front -- смотрит в центр лобби (-Z)
-	gui.Parent = wb
+	local gui = surfaceGui(wb, Enum.NormalId.Front, 220) -- смотрит в центр лобби (-Z)
 	local t = Instance.new("TextLabel")
 	t.Size = UDim2.fromScale(0.9, 0.9)
 	t.Position = UDim2.fromScale(0.05, 0.05)
@@ -1213,17 +1238,70 @@ plant(Vector3.new(-105, 0, -55))
 local cx, cy = 0, 0
 local buildingStage = 1
 
+-- У каждого этапа свой цвет пола и краёв, цвета идут по кругу
+local STAGE_THEMES = {
+	{ floor = Color3.fromRGB(120, 195, 255), trim = Color3.fromRGB(40, 115, 230) },  -- голубой
+	{ floor = Color3.fromRGB(130, 230, 170), trim = Color3.fromRGB(30, 160, 95) },   -- мятный
+	{ floor = Color3.fromRGB(195, 170, 255), trim = Color3.fromRGB(120, 75, 220) },  -- лавандовый
+	{ floor = Color3.fromRGB(255, 195, 145), trim = Color3.fromRGB(240, 115, 45) },  -- персиковый
+	{ floor = Color3.fromRGB(255, 232, 125), trim = Color3.fromRGB(225, 160, 15) },  -- лимонный
+	{ floor = Color3.fromRGB(255, 175, 210), trim = Color3.fromRGB(230, 75, 140) },  -- розовый
+}
+local function stageTheme()
+	return STAGE_THEMES[(buildingStage - 1) % #STAGE_THEMES + 1]
+end
+
 local function slab(len, opts)
 	opts = opts or {}
+	local width = opts.width or W
+	local theme = stageTheme()
 	local p = newPart({
 		Name = opts.name or "Floor",
-		Size = Vector3.new(len, 2, opts.width or W),
+		Size = Vector3.new(len, 2, width),
 		CFrame = CFrame.new(cx + len / 2, cy - 1, 0),
-		Color = opts.color or (buildingStage % 2 == 1 and COLORS.carpetA or COLORS.carpetB),
-		Material = opts.material or Enum.Material.Fabric,
+		Color = opts.color or theme.floor,
+		Material = opts.material or Enum.Material.SmoothPlastic,
 	})
+	if not opts.name then
+		-- обычный пол: яркие полосы по краям и цветной бортик снизу
+		for _, sz in ipairs({ -1, 1 }) do
+			newPart({
+				Name = "EdgeLine",
+				Size = Vector3.new(len, 0.1, 0.8),
+				CFrame = CFrame.new(cx + len / 2, cy + 0.05, sz * (width / 2 - 0.4)),
+				Color = theme.trim,
+				Material = Enum.Material.SmoothPlastic,
+				CanCollide = false,
+			}, decor)
+		end
+		newPart({
+			Name = "Underside",
+			Size = Vector3.new(len, 0.8, width + 0.8),
+			CFrame = CFrame.new(cx + len / 2, cy - 2.4, 0),
+			Color = theme.trim,
+			Material = Enum.Material.SmoothPlastic,
+			CanCollide = false,
+		}, decor)
+	end
 	cx += len
 	return p
+end
+
+-- Ножки под столом, чтобы он был похож на стол
+local function deskLegs(desk)
+	local pos, size = desk.Position, desk.Size
+	for _, sx in ipairs({ -1, 1 }) do
+		for _, sz in ipairs({ -1, 1 }) do
+			newPart({
+				Name = "DeskLeg",
+				Size = Vector3.new(0.8, 5, 0.8),
+				CFrame = CFrame.new(pos.X + sx * (size.X / 2 - 1), pos.Y - size.Y / 2 - 2.5, sz * (size.Z / 2 - 1.5)),
+				Color = COLORS.metal,
+				Material = Enum.Material.Metal,
+				CanCollide = false,
+			}, decor)
+		end
+	end
 end
 
 -- Прямой кусок
@@ -1235,7 +1313,7 @@ end
 local function gaps(count, gap, deskLen)
 	for _ = 1, count do
 		cx += gap
-		slab(deskLen, { name = "Desk", color = COLORS.desk, material = Enum.Material.Wood })
+		deskLegs(slab(deskLen, { name = "Desk", color = COLORS.desk, material = Enum.Material.Wood }))
 	end
 	cx += gap
 end
@@ -1245,7 +1323,7 @@ local function stairs(count, gap, rise, deskLen)
 	for _ = 1, count do
 		cx += gap
 		cy += rise
-		slab(deskLen, { name = "Desk", color = COLORS.desk, material = Enum.Material.Wood })
+		deskLegs(slab(deskLen, { name = "Desk", color = COLORS.desk, material = Enum.Material.Wood }))
 	end
 end
 
@@ -1362,9 +1440,12 @@ local function lasers(len, count, period)
 	end
 end
 
--- Мигающие плитки: появляются и исчезают волной, надо бежать вместе с волной
--- (period — полный цикл одной плитки в секундах)
-local function blinkers(count, period)
+-- Мигающие плитки: появляются и исчезают волной, надо ехать вместе с волной.
+-- period — полный цикл одной плитки, onTime — сколько секунд плитка стоит.
+-- Волна идёт примерно со скоростью самого дешёвого кресла: кто едет вместе с ней,
+-- успевает на все плитки, а запас по времени — onTime минус полсекунды
+local BLINK_WAVE_DELAY = 0.6 -- через сколько секунд включается следующая плитка
+local function blinkers(count, period, onTime)
 	local gap, tileLen = 3, 8
 	for k = 1, count do
 		cx += gap
@@ -1377,8 +1458,8 @@ local function blinkers(count, period)
 		}, movers)
 		tile:SetAttribute("Kind", "Blinker")
 		tile:SetAttribute("Period", period)
-		tile:SetAttribute("Phase", -(k - 1) * 0.14) -- каждая следующая плитка включается чуть позже
-		tile:SetAttribute("OnFraction", 0.62)
+		tile:SetAttribute("Phase", -(k - 1) * BLINK_WAVE_DELAY / period)
+		tile:SetAttribute("OnFraction", onTime / period)
 		cx += tileLen
 	end
 	cx += gap
@@ -1577,6 +1658,50 @@ local function checkpointPad(i, isFinish)
 	pad.Parent = checkpointsFolder
 	pad:SetAttribute("Stage", i)
 
+	-- светящаяся рамка по краю площадки
+	local top = cy + 0.05
+	local glow = isFinish and Color3.fromRGB(255, 235, 120) or Color3.fromRGB(170, 255, 190)
+	for _, sz in ipairs({ -1, 1 }) do
+		newPart({ Name = "PadGlow", Size = Vector3.new(len, 0.1, 0.6), CFrame = CFrame.new(pad.Position.X, top, sz * (W / 2 - 0.3)),
+			Color = glow, Material = Enum.Material.Neon, CanCollide = false }, decor)
+		newPart({ Name = "PadGlow", Size = Vector3.new(0.6, 0.1, W), CFrame = CFrame.new(pad.Position.X + sz * (len / 2 - 0.3), top, 0),
+			Color = glow, Material = Enum.Material.Neon, CanCollide = false }, decor)
+	end
+
+	if isFinish then
+		-- шахматная клетка, как на гонках
+		for ix = 0, len / 2 - 2 do
+			for iz = 0, math.floor(W / 2) - 2 do
+				newPart({
+					Name = "FinishTile",
+					Size = Vector3.new(2, 0.08, 2),
+					CFrame = CFrame.new(pad.Position.X - len / 2 + 2 + ix * 2, cy + 0.04, -W / 2 + 2 + iz * 2),
+					Color = ((ix + iz) % 2 == 0) and Color3.new(1, 1, 1) or COLORS.dark,
+					Material = Enum.Material.SmoothPlastic,
+					CanCollide = false,
+				}, decor)
+			end
+		end
+		-- арка «ФИНИШ» с конфетти
+		local ax = pad.Position.X + 3
+		for _, sz in ipairs({ -1, 1 }) do
+			newPart({ Name = "FinishPillar", Size = Vector3.new(2, 16, 2), CFrame = CFrame.new(ax, cy + 8, sz * (W / 2 + 1.5)),
+				Color = COLORS.gold, Material = Enum.Material.SmoothPlastic }, decor)
+		end
+		local finishTop = newPart({ Name = "FinishTop", Size = Vector3.new(2, 4, W + 5), CFrame = CFrame.new(ax, cy + 18, 0),
+			Color = Color3.fromRGB(230, 60, 90), Material = Enum.Material.SmoothPlastic }, decor)
+		sign(finishTop, Enum.NormalId.Left, "ФИНИШ", Color3.fromRGB(255, 235, 120))
+		local confetti = Instance.new("ParticleEmitter")
+		confetti.Rate = 25
+		confetti.Lifetime = NumberRange.new(2, 3)
+		confetti.Speed = NumberRange.new(8, 14)
+		confetti.SpreadAngle = Vector2.new(70, 70)
+		confetti.Acceleration = Vector3.new(0, -12, 0)
+		confetti.Size = NumberSequence.new(0.5)
+		confetti.Color = ColorSequence.new(Color3.fromRGB(255, 90, 160), Color3.fromRGB(90, 200, 255))
+		confetti.Parent = finishTop
+	end
+
 	local trigger = newPart({
 		Name = "Trigger",
 		Size = Vector3.new(2, 24, W + 10),
@@ -1666,14 +1791,14 @@ end)
 -- gaps(сколько столов, промежуток, длина стола), stairs(сколько, промежуток, подъём, длина),
 -- spinner(длина, скорость, сдвиг, крест?), sliders(длина, сколько, период), lasers(длина, сколько, период),
 -- puddles(длина, сколько), plank(длина, ширина), straight(длина),
--- blinkers(сколько плиток, период), crushers(длина, сколько, период), pendulums(длина, сколько, период),
+-- blinkers(сколько плиток, период, сколько секунд плитка стоит), crushers(длина, сколько, период), pendulums(длина, сколько, период),
 -- conveyor(длина, скорость), stones(сколько, промежуток, размер, разброс), zigzag(сколько, длина, ширина, сдвиг)
 local STAGES = {
 	function() straight(16); gaps(3, 5, 10) end,                           -- 1  разминка
 	function() puddles(50, 5) end,                                         -- 2  лужи кофе
 	function() stones(6, 4, 6, 5) end,                                     -- 3  стопки бумаги
 	function() spinner(30, 120, 0) end,                                    -- 4  вертушка
-	function() blinkers(5, 3.2) end,                                       -- 5  мигающие плитки
+	function() blinkers(5, 3.4, 2.1) end,                                  -- 5  мигающие плитки
 	function() stairs(4, 4, 3.5, 8) end,                                   -- 6  лестница из столов
 	function() sliders(50, 4, 2.2) end,                                    -- 7  ящики
 	function() conveyor(48, 12) end,                                       -- 8  конвейер
@@ -1682,18 +1807,126 @@ local STAGES = {
 	function() plank(16, 6); lasers(45, 3, 1.8) end,                       -- 11 доска и лазеры
 	function() zigzag(4, 14, 5, 5) end,                                    -- 12 доски змейкой
 	function() spinner(34, 140, 0, true) end,                              -- 13 вертушка-крест
-	function() blinkers(7, 2.6) end,                                       -- 14 быстрые плитки
+	function() blinkers(7, 3.0, 1.8) end,                                  -- 14 плиток больше
 	function() stones(7, 4.5, 5, 5.5) end,                                 -- 15 стопки выше и дальше
 	function() crushers(48, 4, 2.2) end,                                   -- 16 прессы чаще
 	function() zigzag(5, 12, 4.5, 6) end,                                  -- 17 змейка уже
 	function() conveyor(44, 16); sliders(40, 3, 2.0) end,                  -- 18 конвейер и ящики
-	function() pendulums(40, 3, 2.4); blinkers(4, 2.4) end,                -- 19 шары и плитки
+	function() pendulums(40, 3, 2.4); blinkers(4, 2.8, 1.7) end,           -- 19 шары и плитки
 	function() spinner(34, 160, 0, true); crushers(30, 2, 2.0); gaps(2, 8, 6) end, -- 20 финиш
 }
 
+----------------------------------------------------------------
+-- Украшения вокруг трассы: облака и огромные офисные вещи, которые медленно крутятся
+----------------------------------------------------------------
+local GIANTS = {}
+
+-- карандаш
+GIANTS[1] = function(m, c)
+	local body = c * CFrame.Angles(0, 0, math.rad(25))
+	newPart({ Name = "PencilBody", Shape = Enum.PartType.Cylinder, Size = Vector3.new(12, 2, 2), CFrame = body,
+		Color = Color3.fromRGB(255, 200, 40) }, m)
+	newPart({ Name = "PencilBand", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.8, 2.15, 2.15), CFrame = body * CFrame.new(6.4, 0, 0),
+		Color = Color3.fromRGB(190, 190, 200), Material = Enum.Material.Metal }, m)
+	newPart({ Name = "PencilEraser", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.6, 2, 2), CFrame = body * CFrame.new(7.6, 0, 0),
+		Color = Color3.fromRGB(255, 140, 170) }, m)
+	newPart({ Name = "PencilWood", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.6, 1.4, 1.4), CFrame = body * CFrame.new(-6.8, 0, 0),
+		Color = Color3.fromRGB(235, 195, 145) }, m)
+	newPart({ Name = "PencilLead", Shape = Enum.PartType.Ball, Size = Vector3.new(0.8, 0.8, 0.8), CFrame = body * CFrame.new(-7.8, 0, 0),
+		Color = COLORS.dark }, m)
+end
+
+-- кружка кофе
+GIANTS[2] = function(m, c)
+	newPart({ Name = "MugBody", Shape = Enum.PartType.Cylinder, Size = Vector3.new(7, 6, 6), CFrame = c * CFrame.Angles(0, 0, math.rad(90)),
+		Color = Color3.fromRGB(255, 255, 255) }, m)
+	newPart({ Name = "MugStripe", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.2, 6.1, 6.1),
+		CFrame = c * CFrame.new(0, 1, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(255, 90, 120) }, m)
+	newPart({ Name = "Coffee", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 5.4, 5.4),
+		CFrame = c * CFrame.new(0, 3.45, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = COLORS.coffee }, m)
+	for _, hy in ipairs({ -1.8, 1.8 }) do
+		newPart({ Name = "Handle", Size = Vector3.new(2, 0.8, 0.8), CFrame = c * CFrame.new(3.6, hy, 0), Color = Color3.fromRGB(255, 255, 255) }, m)
+	end
+	newPart({ Name = "Handle", Size = Vector3.new(0.8, 4.4, 0.8), CFrame = c * CFrame.new(4.6, 0, 0), Color = Color3.fromRGB(255, 255, 255) }, m)
+end
+
+-- стикеры с надписями
+local NOTE_TEXTS = { "НЕ ПАДАЙ!", "ВПЕРЁД!", "ТЫ СМОЖЕШЬ!", "ПОЧТИ!" }
+local noteCount = 0
+GIANTS[3] = function(m, c)
+	noteCount += 1
+	local colors = { Color3.fromRGB(255, 240, 110), Color3.fromRGB(255, 165, 205), Color3.fromRGB(140, 225, 255) }
+	for k, col in ipairs(colors) do
+		local note = newPart({ Name = "StickyNote", Size = Vector3.new(0.2, 6, 6),
+			CFrame = c * CFrame.new((k - 2) * 0.25, 0, 0) * CFrame.Angles(math.rad((k - 2) * 12), 0, 0), Color = col }, m)
+		if k == #colors then
+			for _, face in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
+				sign(note, face, NOTE_TEXTS[(noteCount - 1) % #NOTE_TEXTS + 1], Color3.fromRGB(60, 70, 160))
+			end
+		end
+	end
+end
+
+-- линейка
+GIANTS[4] = function(m, c)
+	local body = c * CFrame.Angles(math.rad(20), 0, 0)
+	newPart({ Name = "Ruler", Size = Vector3.new(18, 0.5, 3), CFrame = body, Color = Color3.fromRGB(255, 220, 90) }, m)
+	for k = 0, 16 do
+		newPart({ Name = "Tick", Size = Vector3.new(0.15, 0.1, (k % 4 == 0) and 1.4 or 0.7),
+			CFrame = body * CFrame.new(-8 + k, 0.3, -1.5 + ((k % 4 == 0) and 0.7 or 0.35)), Color = COLORS.dark }, m)
+	end
+end
+
+-- степлер
+GIANTS[5] = function(m, c)
+	newPart({ Name = "StaplerBase", Size = Vector3.new(9, 1, 3), CFrame = c * CFrame.new(0, -1, 0), Color = COLORS.dark }, m)
+	newPart({ Name = "StaplerTop", Size = Vector3.new(8.5, 1.4, 2.6), CFrame = c * CFrame.new(0.3, 0.4, 0) * CFrame.Angles(0, 0, math.rad(-6)),
+		Color = Color3.fromRGB(230, 50, 70) }, m)
+	newPart({ Name = "StaplerHinge", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.8, 1.4, 1.4),
+		CFrame = c * CFrame.new(4.2, -0.2, 0) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(190, 190, 200), Material = Enum.Material.Metal }, m)
+end
+
+local function cloud(pos, size)
+	local m = Instance.new("Model")
+	m.Name = "Cloud"
+	for _, b in ipairs({
+		{ Vector3.new(0, 0, 0), 1 },
+		{ Vector3.new(0.7, -0.15, 0.2), 0.75 },
+		{ Vector3.new(-0.7, -0.2, -0.1), 0.7 },
+		{ Vector3.new(0.2, 0.25, -0.5), 0.6 },
+	}) do
+		newPart({
+			Name = "Puff",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(size * b[2], size * b[2], size * b[2]),
+			CFrame = CFrame.new(pos + b[1] * size),
+			Color = Color3.new(1, 1, 1),
+			Material = Enum.Material.SmoothPlastic,
+			CanCollide = false,
+			CastShadow = false,
+		}, m)
+	end
+	m.Parent = decor
+end
+
+local function stageDecor(i, x0, x1)
+	local side = (i % 2 == 0) and 1 or -1
+	local giant = Instance.new("Model")
+	giant.Name = "Giant"
+	local center = CFrame.new((x0 + x1) / 2, cy + 7, side * (W / 2 + 20))
+	GIANTS[(i - 1) % #GIANTS + 1](giant, center)
+	giant.WorldPivot = center
+	giant:SetAttribute("SpinSpeed", side * 18)
+	giant.Parent = decor
+	cloud(Vector3.new(x0 + (x1 - x0) * 0.3, cy - 14, -side * (W / 2 + 30)), 12)
+	cloud(Vector3.new(x0 + (x1 - x0) * 0.85, cy - 6, side * (W / 2 + 48)), 16)
+end
+
 for i, build in ipairs(STAGES) do
 	buildingStage = i
+	local x0 = cx
 	build()
+	stageDecor(i, x0, cx)
 	checkpointPads[i] = checkpointPad(i, i == #STAGES)
 end
 TOTAL_STAGES = #STAGES
@@ -2737,12 +2970,14 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 ----------------------------------------------------------------
--- Значки миров над дверями медленно крутятся
+-- Значки миров над дверями и большие офисные вещи у трассы медленно крутятся
 ----------------------------------------------------------------
 local spinners = {}
-for _, d in ipairs(Workspace:WaitForChild("Lobby"):GetDescendants()) do
-	if d:IsA("Model") and d:GetAttribute("SpinSpeed") then
-		table.insert(spinners, { model = d, pivot = d:GetPivot(), speed = math.rad(d:GetAttribute("SpinSpeed")) })
+for _, folder in ipairs({ lobby, course:WaitForChild("Decor") }) do
+	for _, d in ipairs(folder:GetDescendants()) do
+		if d:IsA("Model") and d:GetAttribute("SpinSpeed") then
+			table.insert(spinners, { model = d, pivot = d:GetPivot(), speed = math.rad(d:GetAttribute("SpinSpeed")) })
+		end
 	end
 end
 RunService.RenderStepped:Connect(function()
