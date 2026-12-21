@@ -22,6 +22,11 @@ local CONFIG = {
 	BoardRefreshSeconds = 60,      -- как часто обновлять доску рекордов
 	DataStoreName = "ChairObby_v1",
 	RecordsStoreName = "ChairObby_BestTimes_W1",
+
+	-- ЗВУК. ID берутся из Toolbox: вкладка Creator Store, категория Audio,
+	-- правый клик по звуку -> Copy Asset ID. Вставь число вместо 0.
+	MusicIds = { 0, 0, 0 },        -- фоновая музыка: до нескольких треков, играют по очереди
+	RollSoundId = 0,               -- звук колёсиков; 0 = встроенный шорох Roblox
 }
 
 -- Миры: двери в лобби. Ready = true значит мир построен и открыт.
@@ -35,21 +40,31 @@ local WORLDS = {
 
 -- Кресла: скорость (WalkSpeed) и прыжок (JumpPower). Первое бесплатное.
 local CHAIRS = {
+	-- дешёвое: простое голубое кресло на пластиковой ножке
 	{ Id = "basic", Name = "Обычное кресло", Price = 0, Speed = 20, Jump = 50,
-		Seat = Color3.fromRGB(45, 45, 50), Frame = Color3.fromRGB(130, 130, 135) },
+		Seat = Color3.fromRGB(70, 150, 235), Frame = Color3.fromRGB(160, 160, 170),
+		FrameMaterial = Enum.Material.SmoothPlastic },
+	-- кожа, хромированная ножка, высокая спинка с золотой окантовкой
 	{ Id = "boss", Name = "Кресло босса", Price = 400, Speed = 23, Jump = 52,
-		Seat = Color3.fromRGB(105, 60, 35), Frame = Color3.fromRGB(40, 40, 40),
-		Arms = true, Headrest = true },
+		Seat = Color3.fromRGB(125, 65, 30), Frame = Color3.fromRGB(215, 215, 225), FrameReflectance = 0.35,
+		Trim = Color3.fromRGB(235, 185, 60), Arms = true, Headrest = true, TallBack = true },
+	-- чёрно-красное с «крыльями», подушкой и светящимися полосами
 	{ Id = "gamer", Name = "Геймерское кресло", Price = 1500, Speed = 26, Jump = 55,
-		Seat = Color3.fromRGB(25, 25, 28), Frame = Color3.fromRGB(25, 25, 28),
-		Accent = Color3.fromRGB(230, 35, 45), Arms = true, Headrest = true },
+		Seat = Color3.fromRGB(25, 25, 30), Frame = Color3.fromRGB(30, 30, 35),
+		Accent = Color3.fromRGB(255, 40, 60), Neon = true, Wings = true, Pillow = Color3.fromRGB(255, 40, 60),
+		WheelColor = Color3.fromRGB(255, 40, 60), Arms = true, Headrest = true, TallBack = true },
+	-- бело-синее с неоновой подсветкой, спойлером и реактивными ускорителями
 	{ Id = "turbo", Name = "Турбо-кресло", Price = 5000, Speed = 30, Jump = 58,
-		Seat = Color3.fromRGB(20, 35, 70), Frame = Color3.fromRGB(200, 200, 210),
-		Accent = Color3.fromRGB(0, 210, 255), Neon = true, Glow = Color3.fromRGB(0, 210, 255), Arms = true },
+		Seat = Color3.fromRGB(240, 245, 255), Frame = Color3.fromRGB(40, 60, 130),
+		Accent = Color3.fromRGB(0, 220, 255), Neon = true, Glow = Color3.fromRGB(0, 220, 255), Light = true,
+		WheelColor = Color3.fromRGB(0, 220, 255), Boosters = true, Spoiler = true, Wings = true, Arms = true },
+	-- золото, красный бархат, корона с камнями, сияние и искры
 	{ Id = "gold", Name = "Золотой трон", Price = 15000, Speed = 34, Jump = 62,
-		Seat = Color3.fromRGB(150, 20, 35), Frame = Color3.fromRGB(255, 200, 50), FrameMaterial = Enum.Material.Foil,
-		Accent = Color3.fromRGB(255, 200, 50), Neon = true, Glow = Color3.fromRGB(255, 200, 50),
-		Arms = true, Headrest = true },
+		Seat = Color3.fromRGB(170, 15, 40), Frame = Color3.fromRGB(255, 200, 50),
+		FrameMaterial = Enum.Material.Foil, FrameReflectance = 0.2, Trim = Color3.fromRGB(255, 215, 70),
+		Accent = Color3.fromRGB(255, 215, 70), Neon = true, Glow = Color3.fromRGB(255, 200, 50), Light = true,
+		WheelColor = Color3.fromRGB(255, 200, 50), Crown = true, Sparkle = true,
+		Arms = true, Headrest = true, TallBack = true },
 }
 local CHAIR_BY_ID = {}
 for i, c in ipairs(CHAIRS) do
@@ -88,6 +103,28 @@ for _, c in ipairs(CHAIRS) do
 	cfg.Parent = shopFolder
 end
 shopFolder.Parent = ReplicatedStorage
+
+-- Звук для клиента
+local musicList = {}
+for _, id in ipairs(CONFIG.MusicIds) do
+	if tonumber(id) and tonumber(id) > 0 then
+		table.insert(musicList, tostring(id))
+	end
+end
+ReplicatedStorage:SetAttribute("MusicIds", table.concat(musicList, ","))
+ReplicatedStorage:SetAttribute("RollSoundId", tonumber(CONFIG.RollSoundId) or 0)
+
+-- Свет и цвета: ярче и сочнее
+local Lighting = game:GetService("Lighting")
+Lighting.ClockTime = 13
+Lighting.Brightness = 2.5
+Lighting.OutdoorAmbient = Color3.fromRGB(150, 150, 165)
+local colorFx = Lighting:FindFirstChild("ChairObbyColors") or Instance.new("ColorCorrectionEffect")
+colorFx.Name = "ChairObbyColors"
+colorFx.Saturation = 0.25
+colorFx.Contrast = 0.08
+colorFx.Brightness = 0.02
+colorFx.Parent = Lighting
 
 ----------------------------------------------------------------
 -- Общие вещи
@@ -198,8 +235,9 @@ local function buildChairModel(def, origin, seatTop, weldTo)
 	local fz = CONFIG.SeatForward
 	local frameMat = def.FrameMaterial or Enum.Material.Metal
 	local seatMat = Enum.Material.Fabric
+	local backH = def.TallBack and 3.0 or 2.2
 
-	local function piece(name, size, cf, color, material, shape)
+	local function piece(name, size, cf, color, material, shape, reflectance)
 		local p = Instance.new("Part")
 		p.Name = name
 		if shape then
@@ -208,9 +246,11 @@ local function buildChairModel(def, origin, seatTop, weldTo)
 		p.Size = size
 		p.Color = color
 		p.Material = material or Enum.Material.SmoothPlastic
+		p.Reflectance = reflectance or 0
 		p.CanCollide = false
 		p.CanTouch = false
 		p.CanQuery = false
+		p.CastShadow = true
 		p.CFrame = origin * cf
 		if weldTo then
 			p.Anchored = false
@@ -225,50 +265,135 @@ local function buildChairModel(def, origin, seatTop, weldTo)
 		p.Parent = model
 		return p
 	end
+	local function framePiece(name, size, cf, shape)
+		return piece(name, size, cf, def.Frame, frameMat, shape, def.FrameReflectance)
+	end
+	local accentMat = def.Neon and Enum.Material.Neon or Enum.Material.SmoothPlastic
 
 	-- крестовина из 5 лучей с колёсиками
 	for k = 0, 4 do
 		local rot = CFrame.Angles(0, math.rad(k * 72), 0)
-		piece("Leg", Vector3.new(0.35, 0.25, 1.5), CFrame.new(0, 0.6, 0) * rot * CFrame.new(0, 0, -0.75), def.Frame, frameMat)
+		framePiece("Leg", Vector3.new(0.35, 0.25, 1.5), CFrame.new(0, 0.6, 0) * rot * CFrame.new(0, 0, -0.75))
 		piece("Wheel", Vector3.new(0.5, 0.5, 0.5), CFrame.new(0, 0.25, 0) * rot * CFrame.new(0, 0, -1.45),
-			Color3.fromRGB(20, 20, 20), Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+			def.WheelColor or Color3.fromRGB(20, 20, 20), def.WheelColor and accentMat or Enum.Material.SmoothPlastic,
+			Enum.PartType.Ball)
 	end
 
 	-- газлифт (ножка)
 	local poleBottom, poleTop = 0.6, seatTop - 0.4
-	piece("Pole", Vector3.new(poleTop - poleBottom, 0.35, 0.35),
-		CFrame.new(0, (poleBottom + poleTop) / 2, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		def.Frame, frameMat, Enum.PartType.Cylinder)
+	framePiece("Pole", Vector3.new(poleTop - poleBottom, 0.35, 0.35),
+		CFrame.new(0, (poleBottom + poleTop) / 2, 0) * CFrame.Angles(0, 0, math.rad(90)), Enum.PartType.Cylinder)
 
 	-- сиденье
-	piece("Seat", Vector3.new(2.6, 0.5, 2.6), CFrame.new(0, seatTop - 0.25, 0.05 + fz), def.Seat, seatMat)
+	local seat = piece("Seat", Vector3.new(2.6, 0.5, 2.6), CFrame.new(0, seatTop - 0.25, 0.05 + fz), def.Seat, seatMat)
+	if def.Wings then
+		-- боковые валики на сиденье
+		for _, s in ipairs({ -1, 1 }) do
+			piece("SeatBolster", Vector3.new(0.35, 0.35, 2.4), CFrame.new(s * 1.2, seatTop + 0.1, 0.05 + fz),
+				def.Accent or def.Seat, accentMat)
+		end
+	end
 
 	-- спинка, слегка откинута назад
 	local back = CFrame.new(0, seatTop, 0.75 + fz) * CFrame.Angles(math.rad(8), 0, 0)
-	piece("Back", Vector3.new(2.5, 2.4, 0.4), back * CFrame.new(0, 1.3, 0), def.Seat, seatMat)
+	piece("Back", Vector3.new(2.5, backH, 0.4), back * CFrame.new(0, backH / 2 + 0.1, 0), def.Seat, seatMat)
+
+	if def.Trim then
+		-- окантовка спинки
+		for _, s in ipairs({ -1, 1 }) do
+			piece("Trim", Vector3.new(0.12, backH, 0.45), back * CFrame.new(s * 1.25, backH / 2 + 0.1, 0), def.Trim, Enum.Material.Metal)
+		end
+		piece("TrimTop", Vector3.new(2.62, 0.12, 0.45), back * CFrame.new(0, backH + 0.1, 0), def.Trim, Enum.Material.Metal)
+	end
+
+	if def.Wings then
+		-- «крылья» по бокам спинки, как у гоночного сиденья
+		for _, s in ipairs({ -1, 1 }) do
+			piece("Wing", Vector3.new(0.4, backH * 0.75, 0.8), back * CFrame.new(s * 1.35, backH * 0.45, -0.15),
+				def.Accent or def.Seat, Enum.Material.SmoothPlastic)
+		end
+	end
 
 	if def.Arms then
 		for _, s in ipairs({ -1, 1 }) do
-			piece("ArmPost", Vector3.new(0.25, 0.9, 0.25), CFrame.new(s * 1.35, seatTop + 0.4, 0.3 + fz), def.Frame, frameMat)
-			piece("ArmPad", Vector3.new(0.4, 0.2, 1.6), CFrame.new(s * 1.35, seatTop + 0.95, 0.1 + fz), def.Seat, seatMat)
+			framePiece("ArmPost", Vector3.new(0.25, 0.9, 0.25), CFrame.new(s * 1.35, seatTop + 0.4, 0.3 + fz))
+			piece("ArmPad", Vector3.new(0.4, 0.2, 1.6), CFrame.new(s * 1.35, seatTop + 0.95, 0.1 + fz),
+				def.Trim or def.Seat, def.Trim and Enum.Material.Metal or seatMat)
 		end
 	end
 
 	if def.Headrest then
-		piece("Headrest", Vector3.new(1.6, 0.7, 0.4), back * CFrame.new(0, 2.9, 0), def.Seat, seatMat)
+		piece("Headrest", Vector3.new(1.6, 0.7, 0.4), back * CFrame.new(0, backH + 0.55, 0), def.Seat, seatMat)
+	end
+	if def.Pillow then
+		piece("Pillow", Vector3.new(1.4, 0.55, 0.3), back * CFrame.new(0, backH - 0.4, -0.3), def.Pillow, Enum.Material.Fabric)
 	end
 
 	-- полоски на спинке сзади (их видно из-за спины игрока)
 	if def.Accent then
 		for _, s in ipairs({ -0.6, 0.6 }) do
-			piece("Stripe", Vector3.new(0.35, 2.2, 0.06), back * CFrame.new(s, 1.3, 0.22), def.Accent,
-				def.Neon and Enum.Material.Neon or Enum.Material.SmoothPlastic)
+			piece("Stripe", Vector3.new(0.3, backH - 0.3, 0.06), back * CFrame.new(s, backH / 2 + 0.1, 0.22), def.Accent, accentMat)
+		end
+	end
+
+	-- спойлер над спинкой
+	if def.Spoiler then
+		for _, s in ipairs({ -0.9, 0.9 }) do
+			framePiece("SpoilerPost", Vector3.new(0.2, 0.6, 0.2), back * CFrame.new(s, backH + 0.35, 0.25))
+		end
+		piece("Spoiler", Vector3.new(3.4, 0.18, 0.9), back * CFrame.new(0, backH + 0.7, 0.35), def.Frame, Enum.Material.SmoothPlastic)
+		piece("SpoilerEdge", Vector3.new(3.4, 0.1, 0.12), back * CFrame.new(0, backH + 0.82, 0.8), def.Accent or def.Frame, accentMat)
+	end
+
+	-- реактивные ускорители за спинкой с огнём
+	if def.Boosters then
+		for _, s in ipairs({ -0.75, 0.75 }) do
+			local by = seatTop + 0.9
+			piece("Booster", Vector3.new(1.8, 0.8, 0.8), CFrame.new(s, by, 1.65 + fz) * CFrame.Angles(0, math.rad(90), 0),
+				def.Frame, Enum.Material.Metal, Enum.PartType.Cylinder, 0.2)
+			local nozzle = piece("Nozzle", Vector3.new(0.6, 0.6, 0.15), CFrame.new(s, by, 2.6 + fz),
+				Color3.fromRGB(255, 150, 40), Enum.Material.Neon)
+			local fire = Instance.new("ParticleEmitter")
+			fire.EmissionDirection = Enum.NormalId.Back
+			fire.Color = ColorSequence.new(Color3.fromRGB(255, 240, 120), Color3.fromRGB(255, 80, 20))
+			fire.Size = NumberSequence.new(0.7, 0)
+			fire.Lifetime = NumberRange.new(0.15, 0.3)
+			fire.Rate = 60
+			fire.Speed = NumberRange.new(8, 12)
+			fire.SpreadAngle = Vector2.new(8, 8)
+			fire.LightEmission = 1
+			fire.Parent = nozzle
+		end
+	end
+
+	-- корона с камнями
+	if def.Crown then
+		local cb = back * CFrame.new(0, backH + 0.4, 0)
+		piece("CrownBand", Vector3.new(1.9, 0.5, 0.5), cb, def.Frame, Enum.Material.Foil, nil, 0.2)
+		for _, s in ipairs({ -0.7, 0, 0.7 }) do
+			piece("CrownSpike", Vector3.new(0.35, s == 0 and 0.9 or 0.7, 0.35), cb * CFrame.new(s, s == 0 and 0.65 or 0.55, 0),
+				def.Frame, Enum.Material.Foil, nil, 0.2)
+			piece("Gem", Vector3.new(0.3, 0.3, 0.3), cb * CFrame.new(s, 0, -0.27),
+				s == 0 and Color3.fromRGB(60, 120, 255) or Color3.fromRGB(255, 30, 60), Enum.Material.Neon, Enum.PartType.Ball)
 		end
 	end
 
 	-- подсветка снизу
 	if def.Glow then
-		piece("Glow", Vector3.new(2.2, 0.1, 2.2), CFrame.new(0, 0.45, 0), def.Glow, Enum.Material.Neon)
+		local glow = piece("Glow", Vector3.new(2.2, 0.1, 2.2), CFrame.new(0, 0.45, 0), def.Glow, Enum.Material.Neon)
+		if def.Light then
+			local light = Instance.new("PointLight")
+			light.Color = def.Glow
+			light.Brightness = 2
+			light.Range = 10
+			light.Parent = glow
+		end
+	end
+
+	if def.Sparkle then
+		local sparkles = Instance.new("Sparkles")
+		sparkles.SparkleColor = def.Glow or def.Frame
+		sparkles.Parent = seat
 	end
 
 	return model
@@ -548,15 +673,31 @@ local LOBBY_Z1, LOBBY_Z2 = -60, 100    -- от витрины кресел до 
 local lobbyCX, lobbyCZ = (LOBBY_X1 + LOBBY_X2) / 2, (LOBBY_Z1 + LOBBY_Z2) / 2
 local lobbyLX, lobbyLZ = LOBBY_X2 - LOBBY_X1, LOBBY_Z2 - LOBBY_Z1
 
-newPart({
-	Name = "LobbyFloor",
-	Size = Vector3.new(lobbyLX, 2, lobbyLZ),
-	CFrame = CFrame.new(lobbyCX, -1, lobbyCZ),
-	Color = COLORS.lobbyFloor,
-	Material = Enum.Material.Marble,
-}, lobby)
+local PASTEL = {
+	Color3.fromRGB(255, 214, 102), -- жёлтый
+	Color3.fromRGB(140, 210, 255), -- голубой
+	Color3.fromRGB(255, 150, 190), -- розовый
+	Color3.fromRGB(150, 230, 160), -- мятный
+	Color3.fromRGB(200, 170, 255), -- лавандовый
+}
 
--- стеклянное ограждение, чтобы никто не упал
+-- Пол из цветной плитки 20×20
+local TILE = 20
+for ix = 0, lobbyLX / TILE - 1 do
+	for iz = 0, lobbyLZ / TILE - 1 do
+		local color = ((ix + iz) % 2 == 0) and Color3.fromRGB(248, 248, 252)
+			or PASTEL[(((ix + iz) // 2) % #PASTEL) + 1]
+		newPart({
+			Name = "LobbyTile",
+			Size = Vector3.new(TILE, 2, TILE),
+			CFrame = CFrame.new(LOBBY_X1 + ix * TILE + TILE / 2, -1, LOBBY_Z1 + iz * TILE + TILE / 2),
+			Color = color,
+			Material = Enum.Material.SmoothPlastic,
+		}, lobby)
+	end
+end
+
+-- Стеклянное ограждение с розовым поручнем, чтобы никто не упал
 local RAIL_H = 9
 for _, r in ipairs({
 	{ Vector3.new(1, RAIL_H, lobbyLZ), Vector3.new(LOBBY_X1, RAIL_H / 2, lobbyCZ) },
@@ -572,6 +713,13 @@ for _, r in ipairs({
 		Material = Enum.Material.Glass,
 		Transparency = 0.7,
 	}, lobby)
+	newPart({
+		Name = "Handrail",
+		Size = r[1] * Vector3.new(1, 0, 1) + Vector3.new(0.6, 0.6, 0.6),
+		CFrame = CFrame.new(r[2].X, RAIL_H + 0.3, r[2].Z),
+		Color = Color3.fromRGB(255, 90, 160),
+		Material = Enum.Material.SmoothPlastic,
+	}, lobby)
 end
 
 lobbySpawn = Instance.new("SpawnLocation")
@@ -581,7 +729,17 @@ lobbySpawn.Size = Vector3.new(10, 1, 10)
 lobbySpawn.CFrame = CFrame.new(LOBBY_X1 + 15, 0.5, 0) * CFrame.Angles(0, -math.pi / 2, 0) -- лицом к дверям
 lobbySpawn.Neutral = true
 lobbySpawn.Duration = 0
+lobbySpawn.Color = Color3.fromRGB(255, 200, 40)
 lobbySpawn.Parent = lobby
+newPart({
+	Name = "SpawnCircle",
+	Shape = Enum.PartType.Cylinder,
+	Size = Vector3.new(0.2, 18, 18),
+	CFrame = CFrame.new(LOBBY_X1 + 15, 0.1, 0) * CFrame.Angles(0, 0, math.rad(90)),
+	Color = Color3.fromRGB(255, 120, 60),
+	Material = Enum.Material.SmoothPlastic,
+	CanCollide = false,
+}, lobby)
 
 -- Двери в миры вдоль передней стены
 local DOOR_X = LOBBY_X2 - 6
@@ -592,6 +750,16 @@ for i, world in ipairs(WORLDS) do
 	doorFolder.Name = "WorldDoor" .. i
 	doorFolder.Parent = lobby
 
+	-- цветной коврик перед дверью
+	newPart({
+		Name = "DoorCarpet",
+		Size = Vector3.new(14, 0.1, 13),
+		CFrame = CFrame.new(DOOR_X - 8, 0.06, z),
+		Color = world.Color,
+		Material = Enum.Material.Fabric,
+		CanCollide = false,
+	}, doorFolder)
+
 	for _, s in ipairs({ -1, 1 }) do
 		newPart({
 			Name = "Pillar",
@@ -599,6 +767,13 @@ for i, world in ipairs(WORLDS) do
 			CFrame = CFrame.new(DOOR_X, 7.5, z + s * 6.5),
 			Color = world.Color,
 			Material = Enum.Material.SmoothPlastic,
+		}, doorFolder)
+		newPart({
+			Name = "PillarLight",
+			Size = Vector3.new(2.2, 0.6, 2.2),
+			CFrame = CFrame.new(DOOR_X, 15.3, z + s * 6.5),
+			Color = Color3.new(1, 1, 1),
+			Material = Enum.Material.Neon,
 		}, doorFolder)
 	end
 	newPart({
@@ -671,11 +846,21 @@ for i, world in ipairs(WORLDS) do
 	end
 end
 
+-- Большая вывеска с названием игры над дверями
+local titleSign = newPart({
+	Name = "TitleSign",
+	Size = Vector3.new(1, 11, 104),
+	CFrame = CFrame.new(LOBBY_X2 + 4, 31, (#WORLDS - 1) * DOOR_SPACING / 2),
+	Color = Color3.fromRGB(45, 55, 140),
+	Material = Enum.Material.SmoothPlastic,
+}, lobby)
+sign(titleSign, Enum.NormalId.Left, "ОББИ НА ОФИСНОМ КРЕСЛЕ", Color3.fromRGB(255, 220, 60))
+
 -- Зелёная дорожка от точки появления к двери Мира 1
 newPart({
 	Name = "Path",
 	Size = Vector3.new(DOOR_X - (LOBBY_X1 + 15) - 2, 0.1, 8),
-	CFrame = CFrame.new(((LOBBY_X1 + 15) + DOOR_X) / 2 - 1, 0.05, 0),
+	CFrame = CFrame.new(((LOBBY_X1 + 15) + DOOR_X) / 2 - 1, 0.08, 0),
 	Color = COLORS.checkpoint,
 	Material = Enum.Material.SmoothPlastic,
 	CanCollide = false,
@@ -683,24 +868,49 @@ newPart({
 
 -- Витрина кресел вдоль левой стены
 local SHOWROOM_Z = LOBBY_Z1 + 12
+local TIER_COLORS = {
+	Color3.fromRGB(150, 200, 255),
+	Color3.fromRGB(160, 100, 55),
+	Color3.fromRGB(230, 40, 60),
+	Color3.fromRGB(0, 200, 240),
+	Color3.fromRGB(255, 200, 50),
+}
+newPart({
+	Name = "ShowroomCarpet",
+	Size = Vector3.new(16 * #CHAIRS + 8, 0.1, 16),
+	CFrame = CFrame.new(lobbyCX, 0.06, SHOWROOM_Z),
+	Color = Color3.fromRGB(130, 80, 220),
+	Material = Enum.Material.Fabric,
+	CanCollide = false,
+}, lobby)
 local shopSign = newPart({
 	Name = "ShopSign",
 	Size = Vector3.new(60, 6, 1),
 	CFrame = CFrame.new(lobbyCX, 13, LOBBY_Z1 + 2),
-	Color = COLORS.dark,
+	Color = Color3.fromRGB(130, 80, 220),
 	Material = Enum.Material.SmoothPlastic,
 }, lobby)
 sign(shopSign, Enum.NormalId.Back, "МАГАЗИН КРЕСЕЛ", COLORS.gold)
 
 for i, def in ipairs(CHAIRS) do
 	local x = lobbyCX + (i - (#CHAIRS + 1) / 2) * 16
+	local tierColor = TIER_COLORS[i] or COLORS.dark
 	local pedestal = newPart({
 		Name = "Pedestal",
 		Shape = Enum.PartType.Cylinder,
 		Size = Vector3.new(1, 7, 7),
 		CFrame = CFrame.new(x, 0.5, SHOWROOM_Z) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = def.Price == 0 and COLORS.lobby or COLORS.dark,
+		Color = tierColor,
 		Material = Enum.Material.SmoothPlastic,
+	}, lobby)
+	newPart({
+		Name = "PedestalRing",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.3, 7.6, 7.6),
+		CFrame = CFrame.new(x, 0.9, SHOWROOM_Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = tierColor,
+		Material = Enum.Material.Neon,
+		CanCollide = false,
 	}, lobby)
 	-- кресло смотрит в центр лобби
 	local origin = CFrame.new(x, 1, SHOWROOM_Z) * CFrame.Angles(0, math.pi, 0)
@@ -710,7 +920,7 @@ for i, def in ipairs(CHAIRS) do
 
 	local priceText = def.Price == 0 and "Бесплатно" or (fmt(def.Price) .. " монет")
 	label(pedestal, string.format("%s\n%s\nСкорость %d · Прыжок %d", def.Name, priceText, def.Speed, def.Jump),
-		def.Price == 0 and Color3.new(1, 1, 1) or COLORS.gold, 8, 9, 3.5)
+		def.Price == 0 and Color3.new(1, 1, 1) or COLORS.gold, 9, 9, 3.5)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Открыть магазин"
@@ -729,8 +939,15 @@ local board = newPart({
 	Name = "RecordsBoard",
 	Size = Vector3.new(1, 15, 28),
 	CFrame = CFrame.new(LOBBY_X2 - 3, 9.5, LOBBY_Z1 + 30),
-	Color = COLORS.dark,
+	Color = Color3.fromRGB(30, 40, 90),
 	Material = Enum.Material.SmoothPlastic,
+}, lobby)
+newPart({
+	Name = "BoardFrame",
+	Size = Vector3.new(0.8, 16, 29),
+	CFrame = CFrame.new(LOBBY_X2 - 2.7, 9.5, LOBBY_Z1 + 30),
+	Color = COLORS.gold,
+	Material = Enum.Material.Neon,
 }, lobby)
 do
 	local gui = Instance.new("SurfaceGui")
@@ -768,7 +985,7 @@ for _, pos in ipairs({
 		Shape = Enum.PartType.Cylinder,
 		Size = Vector3.new(3, 3, 3),
 		CFrame = CFrame.new(pos + Vector3.new(0, 1.5, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = Color3.fromRGB(150, 85, 50),
+		Color = Color3.fromRGB(255, 120, 60),
 		Material = Enum.Material.SmoothPlastic,
 	}, lobby)
 	newPart({
@@ -778,6 +995,36 @@ for _, pos in ipairs({
 		CFrame = CFrame.new(pos + Vector3.new(0, 5, 0)),
 		Color = COLORS.plant,
 		Material = Enum.Material.Grass,
+	}, lobby)
+end
+
+-- Воздушные шарики
+local BALLOONS = {
+	{ Vector3.new(LOBBY_X1 + 30, 0, -20), 1 }, { Vector3.new(LOBBY_X1 + 28, 0, 22), 3 },
+	{ Vector3.new(LOBBY_X1 + 60, 0, 60), 2 }, { Vector3.new(LOBBY_X1 + 90, 0, 80), 5 },
+	{ Vector3.new(LOBBY_X1 + 10, 0, 50), 4 }, { Vector3.new(LOBBY_X1 + 110, 0, 30), 1 },
+	{ Vector3.new(LOBBY_X1 + 45, 0, -30), 3 }, { Vector3.new(LOBBY_X1 + 120, 0, -40), 2 },
+}
+for n, b in ipairs(BALLOONS) do
+	local pos, ci = b[1], b[2]
+	local h = 12 + (n % 3) * 2
+	newPart({
+		Name = "Balloon",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(3, 3, 3),
+		CFrame = CFrame.new(pos + Vector3.new(0, h, 0)),
+		Color = PASTEL[ci],
+		Material = Enum.Material.SmoothPlastic,
+		Reflectance = 0.15,
+		CanCollide = false,
+	}, lobby)
+	newPart({
+		Name = "BalloonString",
+		Size = Vector3.new(0.08, h - 1.5, 0.08),
+		CFrame = CFrame.new(pos + Vector3.new(0, (h - 1.5) / 2, 0)),
+		Color = Color3.new(1, 1, 1),
+		Material = Enum.Material.SmoothPlastic,
+		CanCollide = false,
 	}, lobby)
 end
 

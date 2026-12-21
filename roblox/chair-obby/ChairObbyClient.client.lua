@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 
 if not game:IsLoaded() then
@@ -163,8 +164,9 @@ local function sideButton(y, text, color)
 	return b
 end
 local shopButton = sideButton(-76, "Кресла", Color3.fromRGB(60, 110, 220))
-local checkpointButton = sideButton(-18, "К чекпоинту", Color3.fromRGB(120, 120, 135))
-local lobbyButton = sideButton(40, "В лобби", Color3.fromRGB(200, 120, 40))
+local musicButton = sideButton(-18, "Музыка: вкл", Color3.fromRGB(150, 80, 210))
+local checkpointButton = sideButton(40, "К чекпоинту", Color3.fromRGB(120, 120, 135))
+local lobbyButton = sideButton(98, "В лобби", Color3.fromRGB(200, 120, 40))
 
 -- Сообщения (чекпоинт, финиш, покупка)
 local noteLabel = make("TextLabel", {
@@ -353,12 +355,19 @@ local NOTE_COLORS = {
 }
 local noteToken = 0
 notifyRemote.OnClientEvent:Connect(function(text, kind)
+	local big = kind == "finish"
+	-- обычные сообщения маленькие и сверху под таймером, чтобы не мешать ехать;
+	-- крупная плашка только на финише
+	noteLabel.Size = big and UDim2.fromOffset(460, 60) or UDim2.fromOffset(340, 32)
+	noteLabel.Position = big and UDim2.new(0.5, -230, 0.3, 0) or UDim2.new(0.5, -170, 0, 100)
+	noteLabel.TextSize = big and 24 or 17
+	noteLabel.BackgroundTransparency = big and 0 or 0.2
 	noteLabel.Text = text
 	noteLabel.BackgroundColor3 = NOTE_COLORS[kind] or NOTE_COLORS.good
 	noteLabel.Visible = true
 	noteToken += 1
 	local my = noteToken
-	task.delay(kind == "finish" and 4 or 2, function()
+	task.delay(big and 4 or 1.5, function()
 		if my == noteToken then
 			noteLabel.Visible = false
 		end
@@ -565,3 +574,115 @@ player.CharacterAdded:Connect(setupCharacter)
 if player.Character then
 	task.spawn(setupCharacter, player.Character)
 end
+
+----------------------------------------------------------------
+-- ЗВУК: фоновая музыка, шорох колёсиков вместо шагов
+----------------------------------------------------------------
+local MUSIC_VOLUME = 0.3
+local ROLL_VOLUME = 0.6
+
+local musicIds = {}
+for id in string.gmatch(ReplicatedStorage:GetAttribute("MusicIds") or "", "[^,]+") do
+	table.insert(musicIds, id)
+end
+
+local music = Instance.new("Sound")
+music.Name = "BackgroundMusic"
+music.Volume = MUSIC_VOLUME
+music.Looped = #musicIds == 1
+music.Parent = SoundService
+local musicIndex = 0
+local musicOn = true
+
+local function playNextTrack()
+	if #musicIds == 0 or not musicOn then return end
+	musicIndex = musicIndex % #musicIds + 1
+	music.SoundId = "rbxassetid://" .. musicIds[musicIndex]
+	music:Play()
+end
+music.Ended:Connect(playNextTrack)
+playNextTrack()
+
+if #musicIds == 0 then
+	musicButton.Text = "Музыка: нет"
+end
+musicButton.Activated:Connect(function()
+	if #musicIds == 0 then return end
+	musicOn = not musicOn
+	musicButton.Text = musicOn and "Музыка: вкл" or "Музыка: выкл"
+	if musicOn then
+		if music.IsPaused then
+			music:Resume()
+		else
+			playNextTrack()
+		end
+	else
+		music:Pause()
+	end
+end)
+
+-- Шорох колёсиков: свой у каждого игрока, громче на скорости, тихо в прыжке
+local rollId = ReplicatedStorage:GetAttribute("RollSoundId") or 0
+local ROLL_SOUND = rollId > 0 and ("rbxassetid://" .. rollId) or "rbxasset://sounds/action_falling.mp3"
+local ROLL_PITCH = rollId > 0 and 1 or 0.45 -- встроенный звук ветра опускаем пониже, получается гул колёс
+local rollers = {}
+
+local function muteFootsteps(sound)
+	if sound:IsA("Sound") and sound.Name == "Running" then
+		sound.Volume = 0
+		sound:GetPropertyChangedSignal("Volume"):Connect(function()
+			if sound.Volume ~= 0 then
+				sound.Volume = 0
+			end
+		end)
+	end
+end
+
+local function setupRolling(char)
+	local hrp = char:WaitForChild("HumanoidRootPart", 10)
+	local hum = char:WaitForChild("Humanoid", 10)
+	if not hrp or not hum then return end
+	for _, child in ipairs(hrp:GetChildren()) do
+		muteFootsteps(child)
+	end
+	hrp.ChildAdded:Connect(muteFootsteps)
+
+	local roll = Instance.new("Sound")
+	roll.Name = "ChairRoll"
+	roll.SoundId = ROLL_SOUND
+	roll.Looped = true
+	roll.Volume = 0
+	roll.RollOffMaxDistance = 80
+	roll.Parent = hrp
+	roll:Play()
+	rollers[char] = { sound = roll, hrp = hrp, hum = hum }
+	char.AncestryChanged:Connect(function()
+		if not char.Parent then
+			rollers[char] = nil
+		end
+	end)
+end
+
+local function watchPlayer(p)
+	p.CharacterAdded:Connect(setupRolling)
+	if p.Character then
+		task.spawn(setupRolling, p.Character)
+	end
+end
+Players.PlayerAdded:Connect(watchPlayer)
+for _, p in ipairs(Players:GetPlayers()) do
+	watchPlayer(p)
+end
+
+RunService.Heartbeat:Connect(function(dt)
+	for char, r in pairs(rollers) do
+		local v = r.hrp.AssemblyLinearVelocity
+		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+		local onGround = r.hum.FloorMaterial ~= Enum.Material.Air
+		local k = math.clamp(speed / 30, 0, 1)
+		local target = onGround and k * ROLL_VOLUME or 0
+		local s = r.sound
+		s.Volume += (target - s.Volume) * math.min(1, dt * 10)
+		s.PlaybackSpeed = ROLL_PITCH * (0.8 + 0.5 * k)
+	end
+end)
