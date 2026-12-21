@@ -387,9 +387,9 @@ end
 
 local function label(parent, text, color, offsetY)
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(220, 50)
+	gui.Size = UDim2.fromScale(10, 2.5) -- размер в studs: вдали надпись становится меньше и не закрывает экран
 	gui.StudsOffset = Vector3.new(0, offsetY or 7, 0)
-	gui.MaxDistance = 160
+	gui.MaxDistance = 120
 	gui.Parent = parent
 	local t = Instance.new("TextLabel")
 	t.Size = UDim2.fromScale(1, 1)
