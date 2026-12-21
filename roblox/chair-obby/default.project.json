@@ -1,0 +1,30 @@
+{
+  "name": "ChairObby",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "StreamingEnabled": false
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting"
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "ChairObbyServer": {
+        "$path": "ChairObbyServer.server.lua"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "ChairObbyClient": {
+          "$path": "ChairObbyClient.client.lua"
+        }
+      }
+    }
+  }
+}
