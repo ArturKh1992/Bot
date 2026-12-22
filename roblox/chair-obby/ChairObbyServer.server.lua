@@ -29,6 +29,28 @@ local CONFIG = {
 	RollSoundId = 0,               -- звук колёсиков; 0 = встроенный шорох Roblox
 }
 
+-- Ежедневная награда: 7 дней подряд, потом по кругу. Пропустил день — начинаешь с первого.
+-- Coins = монеты, Skips = пропуски этапов.
+local DAILY_REWARDS = {
+	{ Coins = 50 },
+	{ Coins = 75 },
+	{ Coins = 100 },
+	{ Skips = 1 },
+	{ Coins = 150 },
+	{ Coins = 200 },
+	{ Coins = 500, Skips = 1 },
+}
+
+-- Подарки за время в игре: счётчик минут каждый день начинается заново.
+local GIFTS = {
+	{ Minutes = 1, Coins = 30 },
+	{ Minutes = 3, Coins = 50 },
+	{ Minutes = 6, Skips = 1 },
+	{ Minutes = 10, Coins = 100 },
+	{ Minutes = 15, Coins = 150 },
+	{ Minutes = 25, Coins = 300, Skips = 1 },
+}
+
 -- Миры: двери в лобби. Ready = true значит мир построен и открыт.
 local WORLDS = {
 	{ Name = "Офис", Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true },
@@ -89,6 +111,9 @@ local chairRemote = newRemote("ChairAction")
 local notifyRemote = newRemote("Notify")
 local goLobbyRemote = newRemote("GoLobby")
 local openShopRemote = newRemote("OpenShop")
+local rewardRemote = newRemote("ClaimReward") -- "daily" или "gift"
+local skipRemote = newRemote("SkipStage")
+local enterWorldRemote = newRemote("EnterWorld")
 
 local shopFolder = Instance.new("Folder")
 shopFolder.Name = "ChairShop"
@@ -103,6 +128,34 @@ for _, c in ipairs(CHAIRS) do
 	cfg.Parent = shopFolder
 end
 shopFolder.Parent = ReplicatedStorage
+
+-- Награды и миры для окон интерфейса
+local function publishList(name, list, fill)
+	local folder = Instance.new("Folder")
+	folder.Name = name
+	for i, item in ipairs(list) do
+		local cfg = Instance.new("Configuration")
+		cfg.Name = tostring(i)
+		fill(cfg, item)
+		cfg.Parent = folder
+	end
+	folder.Parent = ReplicatedStorage
+end
+publishList("DailyRewards", DAILY_REWARDS, function(cfg, r)
+	cfg:SetAttribute("Coins", r.Coins or 0)
+	cfg:SetAttribute("Skips", r.Skips or 0)
+end)
+publishList("Gifts", GIFTS, function(cfg, r)
+	cfg:SetAttribute("Coins", r.Coins or 0)
+	cfg:SetAttribute("Skips", r.Skips or 0)
+	cfg:SetAttribute("Seconds", r.Minutes * 60)
+end)
+publishList("Worlds", WORLDS, function(cfg, w)
+	cfg:SetAttribute("DisplayName", w.Name)
+	cfg:SetAttribute("Icon", w.Icon)
+	cfg:SetAttribute("Color", w.Color)
+	cfg:SetAttribute("Ready", w.Ready == true)
+end)
 
 -- Звук для клиента
 local musicList = {}
@@ -162,13 +215,19 @@ if not recordsOk then
 	recordsStore = nil
 end
 
-local DEFAULT = { Coins = 0, Wins = 0, Stage = 0, BestTime = 0 }
+local DEFAULT = {
+	Coins = 0, Wins = 0, Stage = 0, BestTime = 0,
+	Skips = 1,                                    -- один пропуск этапа в подарок новичку
+	DailyDay = 0, DailyLast = 0,                  -- сколько дней подряд забрал и в какой день последний раз
+	GiftDay = 0, GiftSeconds = 0, GiftClaimed = 0, -- подарки за время в игре за сегодня
+}
 
 local profiles = {}  -- [player] = данные
 local canSave = {}   -- [player] = true, если данные загрузились нормально
 local runStart = {}  -- [player] = время старта забега
 local location = {}  -- [player] = 0 (лобби) или номер мира
 local lastDoorMsg = {} -- [player] = когда последний раз показали «мир закрыт»
+local giftClock = {}   -- [player] = когда последний раз прибавляли время для подарков
 
 local function fmt(n)
 	local s = tostring(math.floor(n))
@@ -194,9 +253,45 @@ local function ownedString(d)
 	return table.concat(list, ",")
 end
 
+-- Номер сегодняшнего дня (по UTC) и начало следующего
+local DAY = 86400
+local function today()
+	return os.time() // DAY
+end
+
+-- Ежедневная награда: сбрасывает серию, если день пропущен или прошли все 7 дней
+local function updateDaily(d)
+	local now = today()
+	if d.DailyLast < now - 1 or (d.DailyDay >= #DAILY_REWARDS and d.DailyLast < now) then
+		d.DailyDay = 0
+	end
+	return d.DailyLast < now -- true: можно забирать
+end
+
+-- Подарки: прибавляет прошедшее время, в новый день начинает заново
+local function updateGifts(player, d)
+	local now = os.clock()
+	d.GiftSeconds += now - (giftClock[player] or now)
+	giftClock[player] = now
+	if d.GiftDay ~= today() then
+		d.GiftDay = today()
+		d.GiftSeconds = 0
+		d.GiftClaimed = 0
+	end
+end
+
 local function refresh(player)
 	local d = profiles[player]
 	if not d then return end
+	local dailyReady = updateDaily(d)
+	updateGifts(player, d)
+	player:SetAttribute("Skips", d.Skips)
+	player:SetAttribute("DailyDay", d.DailyDay)
+	player:SetAttribute("DailyReady", dailyReady)
+	player:SetAttribute("DailyNextAt", (today() + 1) * DAY)
+	player:SetAttribute("GiftClaimed", d.GiftClaimed)
+	-- клиент сам досчитывает секунды от этой отметки
+	player:SetAttribute("GiftStartedAt", Workspace:GetServerTimeNow() - d.GiftSeconds)
 	player:SetAttribute("Coins", d.Coins)
 	player:SetAttribute("Wins", d.Wins)
 	player:SetAttribute("Stage", d.Stage)
@@ -525,6 +620,63 @@ local function enterWorld(player, worldId)
 	end
 end
 
+-- Выдать награду и вернуть текст вида «+50 монет»
+local function giveReward(d, reward)
+	local parts = {}
+	if (reward.Coins or 0) > 0 then
+		d.Coins += reward.Coins
+		table.insert(parts, "+" .. fmt(reward.Coins) .. " монет")
+	end
+	if (reward.Skips or 0) > 0 then
+		d.Skips += reward.Skips
+		table.insert(parts, "+" .. reward.Skips .. " пропуск этапа")
+	end
+	return table.concat(parts, "  и  ")
+end
+
+local function claimDaily(player)
+	local d = profiles[player]
+	if not d or not updateDaily(d) then return end
+	d.DailyDay += 1
+	d.DailyLast = today()
+	local text = giveReward(d, DAILY_REWARDS[d.DailyDay])
+	refresh(player)
+	notify(player, string.format("День %d:  %s", d.DailyDay, text), "good")
+end
+
+local function claimGift(player)
+	local d = profiles[player]
+	if not d then return end
+	updateGifts(player, d)
+	local gift = GIFTS[d.GiftClaimed + 1]
+	if not gift or d.GiftSeconds < gift.Minutes * 60 then return end
+	d.GiftClaimed += 1
+	local text = giveReward(d, gift)
+	refresh(player)
+	notify(player, "Подарок:  " .. text, "good")
+end
+
+-- Пропуск этапа: переносит на следующий чекпоинт без монет и без зачёта времени
+local function skipStage(player)
+	local d = profiles[player]
+	if not d then return end
+	if (location[player] or 0) == 0 then
+		notify(player, "Пропуск работает только на трассе", "bad")
+	elseif d.Stage >= TOTAL_STAGES - 1 then
+		notify(player, "Последний этап надо пройти самому!", "bad")
+	elseif d.Skips <= 0 then
+		notify(player, "Пропусков нет. Ищи их в подарках!", "bad")
+	else
+		d.Skips -= 1
+		d.Stage += 1
+		runStart[player] = nil
+		player:SetAttribute("RunStart", nil)
+		refresh(player)
+		teleport(player)
+		notify(player, string.format("Этап %d пропущен. Время не в зачёт", d.Stage), "good")
+	end
+end
+
 local function onStartGate(player)
 	local d = profiles[player]
 	if not d or location[player] ~= 1 or d.Stage ~= 0 or runStart[player] then return end
@@ -562,9 +714,9 @@ local function onCheckpoint(player, i)
 			d.BestTime = t
 			submitRecord(player, t)
 		end
-		msg = string.format("ФИНИШ! %s%s   +%s монет", formatTime(t), isRecord and " НОВЫЙ РЕКОРД!" or "", fmt(total))
+		msg = string.format("ФИНИШ! %s\n%s+%s монет", formatTime(t), isRecord and "НОВЫЙ РЕКОРД!  " or "", fmt(total))
 	else
-		msg = string.format("ФИНИШ!   +%s монет", fmt(total))
+		msg = string.format("ФИНИШ!\n+%s монет", fmt(total))
 	end
 	refresh(player)
 	notify(player, msg, "finish")
@@ -2044,6 +2196,7 @@ end
 local function save(player)
 	local d = profiles[player]
 	if not d or not canSave[player] or not store then return end
+	updateGifts(player, d) -- дописать время, набранное с прошлого сохранения
 	local ok, err = pcall(function()
 		store:SetAsync("u_" .. player.UserId, d)
 	end)
@@ -2064,6 +2217,7 @@ Players.PlayerRemoving:Connect(function(player)
 	runStart[player] = nil
 	location[player] = nil
 	lastDoorMsg[player] = nil
+	giftClock[player] = nil
 end)
 
 game:BindToClose(function()
@@ -2089,9 +2243,42 @@ task.spawn(function()
 	end
 end)
 
+-- Наступил новый день, пока игрок в игре: снова открыть награду и подарки
+task.spawn(function()
+	local day = today()
+	while true do
+		task.wait(5)
+		if today() ~= day then
+			day = today()
+			for _, p in ipairs(Players:GetPlayers()) do
+				refresh(p)
+			end
+		end
+	end
+end)
+
 ----------------------------------------------------------------
--- Кнопка «В лобби» и магазин кресел
+-- Кнопки интерфейса: лобби, миры, пропуск, награды, магазин кресел
 ----------------------------------------------------------------
+rewardRemote.OnServerEvent:Connect(function(player, kind)
+	if kind == "daily" then
+		claimDaily(player)
+	elseif kind == "gift" then
+		claimGift(player)
+	end
+end)
+
+skipRemote.OnServerEvent:Connect(skipStage)
+
+enterWorldRemote.OnServerEvent:Connect(function(player, worldId)
+	if type(worldId) ~= "number" or not WORLDS[worldId] then return end
+	if profiles[player] and location[player] == worldId then
+		notify(player, "Ты уже в этом мире", "bad")
+	elseif WORLDS[worldId].Ready and (location[player] or 0) == 0 then
+		enterWorld(player, worldId)
+	end
+end)
+
 goLobbyRemote.OnServerEvent:Connect(function(player)
 	if profiles[player] and (location[player] or 0) ~= 0 then
 		goLobby(player)
