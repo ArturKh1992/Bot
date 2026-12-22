@@ -28,22 +28,24 @@ local RunService = game:GetService("RunService")
 ----------------------------------------------------------------
 local CONFIG = {
 	TrackWidth = 48,               -- ширина трассы
-	PadLength = 30,                -- длина площадки чекпоинта
-	CourseVersion = 2,             -- поменял трассу? прибавь 1: старые рекорды и этапы обнулятся
+	PadLength = 24,                -- длина площадки чекпоинта
+	CourseVersion = 3,             -- поменял трассу? прибавь 1: старые рекорды и этапы обнулятся
 	CheckpointReward = 5,          -- монеты за каждый чекпоинт
-	FinishReward = 100,            -- монеты за финиш
-	FirstFinishBonus = 300,        -- разовый бонус за самое первое прохождение
+	ZoneReward = 50,               -- монеты за пройденную зону (каждые ZoneLength этапов)
+	ZoneLength = 10,
+	FinishReward = 150,            -- монеты за финиш
+	FirstFinishBonus = 500,        -- разовый бонус за самое первое прохождение
 	FinishResetDelay = 4,          -- через сколько секунд после финиша вернуть в лобби
 	SeatBelowRoot = 1.4,           -- на сколько сиденье ниже центра персонажа: больше = сиденье ниже, меньше = выше
 	SeatForward = 0,               -- сдвиг сиденья и спинки: больше = назад, меньше = вперёд
 	AutosaveSeconds = 60,
 	BoardRefreshSeconds = 60,      -- как часто обновлять доску рекордов
 	DataStoreName = "ChairObby_v1",
-	RecordsStoreName = "ChairObby_BestTimes_W1_v2", -- трасса новая, поэтому и доска рекордов новая
+	RecordsStoreName = "ChairObby_BestTimes_W1_v3", -- трасса новая, поэтому и доска рекордов новая
 
 	-- ЗВУК. ID берутся из Toolbox: вкладка Creator Store, категория Audio,
 	-- правый клик по звуку -> Copy Asset ID. Вставь число вместо 0.
-	MusicIds = { 0, 0, 0 },        -- фоновая музыка: до нескольких треков, играют по очереди
+	MusicIds = { 1839746621, 114567203046131 }, -- фоновая музыка: до нескольких треков, играют по очереди
 	RollSoundId = 0,               -- звук колёсиков; 0 = встроенный шорох Roblox
 }
 
@@ -82,7 +84,7 @@ local ROBUX_SHOP: { any } = {
 	{ Key = "x2coins", Kind = "pass", Id = 0, Price = 199, Name = "Монеты ×2",
 		Text = "Навсегда вдвое больше монет за этапы и финиш" },
 	{ Key = "comet", Kind = "pass", Id = 0, Price = 349, Name = "Кресло «Комета»", Chair = "comet",
-		Text = "Эксклюзив: за монеты его не купить" },
+		Text = "" }, -- описание составляется само из умений кресла
 	{ Key = "skip1", Kind = "product", Id = 0, Price = 15, Name = "1 пропуск", Skips = 1 },
 	{ Key = "skip5", Kind = "product", Id = 0, Price = 59, Name = "5 пропусков", Skips = 5 },
 	{ Key = "coins1", Kind = "product", Id = 0, Price = 49, Name = "Горсть монет", Coins = 1500 },
@@ -91,49 +93,50 @@ local ROBUX_SHOP: { any } = {
 }
 
 -- Миры: двери в лобби. Ready = true значит мир построен и открыт.
+-- CoinRate — во сколько раз больше монет дают в этом мире (кресла следующих миров тоже дороже).
 local WORLDS = {
-	{ Name = "Офис", Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true },
-	{ Name = "Школа", Color = Color3.fromRGB(80, 150, 255), Light = Color3.fromRGB(195, 220, 255), Icon = "school" },
-	{ Name = "Аэропорт", Color = Color3.fromRGB(255, 160, 40), Light = Color3.fromRGB(255, 225, 185), Icon = "airport" },
-	{ Name = "Небоскрёб", Color = Color3.fromRGB(180, 90, 255), Light = Color3.fromRGB(230, 205, 255), Icon = "skyscraper" },
-	{ Name = "Космос", Color = Color3.fromRGB(255, 70, 120), Light = Color3.fromRGB(255, 200, 215), Icon = "space" },
+	{ Name = "Офис", CoinRate = 1, Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true },
+	{ Name = "Школа", CoinRate = 3, Color = Color3.fromRGB(80, 150, 255), Light = Color3.fromRGB(195, 220, 255), Icon = "school" },
+	{ Name = "Аэропорт", CoinRate = 10, Color = Color3.fromRGB(255, 160, 40), Light = Color3.fromRGB(255, 225, 185), Icon = "airport" },
+	{ Name = "Небоскрёб", CoinRate = 30, Color = Color3.fromRGB(180, 90, 255), Light = Color3.fromRGB(230, 205, 255), Icon = "skyscraper" },
+	{ Name = "Космос", CoinRate = 100, Color = Color3.fromRGB(255, 70, 120), Light = Color3.fromRGB(255, 200, 215), Icon = "space" },
 }
 
--- Кресла: скорость (WalkSpeed) и прыжок (JumpPower). Первое бесплатное.
+-- Кресла. World — мир, в разделе которого кресло продаётся; Style — как выглядит (функция в CHAIR_STYLES).
+-- Speed и Jump — скорость и прыжок, Coins — во сколько раз больше монет за этапы и финиш.
+-- DoubleJump — второй прыжок в воздухе, Dash — рывок вперёд (DashCooldown — перезарядка в секундах, обычно 4),
+-- Shield — сколько ударов прощает на каждом этапе.
 local CHAIRS: { any } = {
-	-- дешёвое: простое голубое кресло на пластиковой ножке
-	{ Id = "basic", Name = "Обычное кресло", Price = 0, Speed = 20, Jump = 50,
-		Seat = Color3.fromRGB(70, 150, 235), Frame = Color3.fromRGB(160, 160, 170),
-		FrameMaterial = Enum.Material.SmoothPlastic },
-	-- кожа, хромированная ножка, высокая спинка с золотой окантовкой
-	{ Id = "boss", Name = "Кресло босса", Price = 600, Speed = 23, Jump = 52,
-		Seat = Color3.fromRGB(125, 65, 30), Frame = Color3.fromRGB(215, 215, 225), FrameReflectance = 0.35,
-		Trim = Color3.fromRGB(235, 185, 60), Arms = true, Headrest = true, TallBack = true },
-	-- чёрно-красное с «крыльями», подушкой и светящимися полосами
-	{ Id = "gamer", Name = "Геймерское кресло", Price = 6000, Speed = 26, Jump = 55,
-		Seat = Color3.fromRGB(25, 25, 30), Frame = Color3.fromRGB(30, 30, 35),
-		Accent = Color3.fromRGB(255, 40, 60), Neon = true, Wings = true, Pillow = Color3.fromRGB(255, 40, 60),
-		WheelColor = Color3.fromRGB(255, 40, 60), Arms = true, Headrest = true, TallBack = true },
-	-- бело-синее с неоновой подсветкой, спойлером и реактивными ускорителями
-	{ Id = "turbo", Name = "Турбо-кресло", Price = 25000, Speed = 30, Jump = 58,
-		Seat = Color3.fromRGB(240, 245, 255), Frame = Color3.fromRGB(40, 60, 130),
-		Accent = Color3.fromRGB(0, 220, 255), Neon = true, Glow = Color3.fromRGB(0, 220, 255), Light = true,
-		WheelColor = Color3.fromRGB(0, 220, 255), Boosters = true, Spoiler = true, Wings = true, Arms = true },
-	-- золото, красный бархат, корона с камнями, сияние и искры
-	{ Id = "gold", Name = "Золотой трон", Price = 100000, Speed = 34, Jump = 62,
-		Seat = Color3.fromRGB(170, 15, 40), Frame = Color3.fromRGB(255, 200, 50),
-		FrameMaterial = Enum.Material.Foil, FrameReflectance = 0.2, Trim = Color3.fromRGB(255, 215, 70),
-		Accent = Color3.fromRGB(255, 215, 70), Neon = true, Glow = Color3.fromRGB(255, 200, 50), Light = true,
-		WheelColor = Color3.fromRGB(255, 200, 50), Crown = true, Sparkle = true,
-		Arms = true, Headrest = true, TallBack = true },
-	-- эксклюзив за Robux: белая «Комета» с фиолетовым неоном, ускорителями и искрами
-	{ Id = "comet", Name = "Кресло «Комета»", Price = 0, Pass = "comet", Speed = 32, Jump = 60,
-		Seat = Color3.fromRGB(75, 35, 150), Frame = Color3.fromRGB(240, 240, 255),
-		FrameMaterial = Enum.Material.SmoothPlastic, FrameReflectance = 0.1,
-		Accent = Color3.fromRGB(255, 80, 220), Neon = true, Glow = Color3.fromRGB(190, 90, 255), Light = true,
-		WheelColor = Color3.fromRGB(255, 80, 220), Boosters = true, Spoiler = true, Wings = true,
-		Sparkle = true, Pillow = Color3.fromRGB(255, 80, 220), Arms = true, TallBack = true },
+	{ Id = "basic", World = 1, Style = "basic", Name = "Обычное кресло", Price = 0, Speed = 20, Jump = 50, Coins = 1 },
+	{ Id = "boss", World = 1, Style = "boss", Name = "Кресло босса", Price = 600, Speed = 23, Jump = 53, Coins = 1.5 },
+	{ Id = "gamer", World = 1, Style = "gamer", Name = "Геймерское кресло", Price = 6000, Speed = 27, Jump = 56, Coins = 2,
+		DoubleJump = true },
+	{ Id = "turbo", World = 1, Style = "turbo", Name = "Турбо-кресло", Price = 25000, Speed = 31, Jump = 59, Coins = 3,
+		DoubleJump = true, Dash = true },
+	{ Id = "gold", World = 1, Style = "gold", Name = "Золотой трон", Price = 100000, Speed = 35, Jump = 62, Coins = 4,
+		DoubleJump = true, Dash = true, Shield = 1 },
+	-- за Robux: Best = true значит скорость, прыжок и монеты считаются сами, всегда выше лучшего кресла за монеты
+	{ Id = "comet", World = 1, Style = "comet", Name = "Кресло «Комета»", Price = 0, Pass = "comet", Best = true,
+		DoubleJump = true, Dash = true, DashCooldown = 2, Shield = 2 },
 }
+do
+	local speed, jump, coins = 0, 0, 0
+	for _, c in ipairs(CHAIRS) do
+		if not c.Best and WORLDS[c.World].Ready then
+			speed, jump, coins = math.max(speed, c.Speed), math.max(jump, c.Jump), math.max(coins, c.Coins)
+		end
+	end
+	for _, c in ipairs(CHAIRS) do
+		if c.Best then
+			c.Speed, c.Jump, c.Coins = speed + 3, jump + 3, coins + 1
+			for _, item in ipairs(ROBUX_SHOP) do
+				if item.Chair == c.Id then
+					item.Text = string.format("Монеты ×%s, двойной прыжок, рывок, щит. Лучшее кресло в игре!", tostring(c.Coins))
+				end
+			end
+		end
+	end
+end
 local CHAIR_BY_ID = {}
 for i, c in ipairs(CHAIRS) do
 	c.Order = i
@@ -173,6 +176,12 @@ for _, c in ipairs(CHAIRS) do
 	cfg:SetAttribute("Jump", c.Jump)
 	cfg:SetAttribute("Order", c.Order)
 	cfg:SetAttribute("Pass", c.Pass or "")
+	cfg:SetAttribute("World", c.World)
+	cfg:SetAttribute("Coins", c.Coins)
+	cfg:SetAttribute("DoubleJump", c.DoubleJump == true)
+	cfg:SetAttribute("Dash", c.Dash == true)
+	cfg:SetAttribute("DashCooldown", c.DashCooldown or 4)
+	cfg:SetAttribute("Shield", c.Shield or 0)
 	cfg.Parent = shopFolder
 end
 shopFolder.Parent = ReplicatedStorage
@@ -221,6 +230,7 @@ publishList("Worlds", WORLDS, function(cfg, w)
 	cfg:SetAttribute("Icon", w.Icon)
 	cfg:SetAttribute("Color", w.Color)
 	cfg:SetAttribute("Ready", w.Ready == true)
+	cfg:SetAttribute("CoinRate", w.CoinRate)
 end)
 
 -- Звук для клиента
@@ -333,11 +343,20 @@ local function ownedString(player, d)
 	return table.concat(list, ",")
 end
 
--- Монеты за игру: с пропуском «Монеты ×2» вдвое больше. Возвращает, сколько начислено
+-- На каком кресле игрок едет сейчас
+local function currentChair(player, d)
+	local def = CHAIR_BY_ID[d.Equipped]
+	return def and ownsChair(player, d, def) and def or CHAIRS[1]
+end
+
+-- Монеты за игру: умножаются на кресло, мир и пропуск «Монеты ×2». Возвращает, сколько начислено
 local function earn(player, d, amount)
+	local world = WORLDS[location[player] or 0]
+	amount *= currentChair(player, d).Coins * (world and world.CoinRate or 1)
 	if hasPass(player, "x2coins") then
 		amount *= 2
 	end
+	amount = math.floor(amount + 0.5)
 	d.Coins += amount
 	return amount
 end
@@ -387,8 +406,7 @@ local function refresh(player)
 	player:SetAttribute("BestTime", d.BestTime)
 	player:SetAttribute("OwnedChairs", ownedString(player, d))
 	player:SetAttribute("HasX2", hasPass(player, "x2coins"))
-	local equipped = CHAIR_BY_ID[d.Equipped]
-	player:SetAttribute("EquippedChair", equipped and ownsChair(player, d, equipped) and d.Equipped or "basic")
+	player:SetAttribute("EquippedChair", currentChair(player, d).Id)
 	local ls = player:FindFirstChild("leaderstats")
 	if ls then
 		ls["Этап"].Value = d.Stage
@@ -422,177 +440,429 @@ local function teleport(player)
 end
 
 ----------------------------------------------------------------
--- Кресло: собирается из деталей. На персонаже приваривается к нему,
--- на витрине в лобби просто стоит.
+-- КРЕСЛА: каждое собирается из скруглённых деталей (валики, трубки, шары, эллипсоиды).
+-- Вперёд смотрит -Z, спинка со стороны +Z. seatTop — высота сиденья над полом.
+-- Для нового кресла: строка в CHAIRS (поле Style) и функция с тем же именем в CHAIR_STYLES.
 ----------------------------------------------------------------
-local function buildChairModel(def, origin, seatTop, weldTo)
-	local model = Instance.new("Model")
-	model.Name = "Chair"
-	local fz = CONFIG.SeatForward
-	local frameMat = def.FrameMaterial or Enum.Material.Metal
-	local seatMat = Enum.Material.Fabric
-	local backH = def.TallBack and 3.0 or 2.2
+local V = Vector3.new
+local function rgb(r, g, b)
+	return Color3.fromRGB(r, g, b)
+end
+local PLASTIC, NEON, METAL = Enum.Material.SmoothPlastic, Enum.Material.Neon, Enum.Material.Metal
+local LEATHER, FOIL = Enum.Material.Leather, Enum.Material.Foil
+local CHROME = rgb(215, 215, 225)
 
-	local function piece(name, size, cf, color, material, shape, reflectance)
+-- Набор инструментов для сборки одного кресла
+local function chairKit(origin, seatTop, weldTo)
+	local kit = { model = Instance.new("Model"), top = seatTop, fz = CONFIG.SeatForward }
+	kit.model.Name = "Chair"
+
+	function kit.piece(name, size, cf, color, material, shape, reflectance, movable)
 		local p = Instance.new("Part")
 		p.Name = name
 		if shape then
 			p.Shape = shape
 		end
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
 		p.Size = size
 		p.Color = color
-		p.Material = material or Enum.Material.SmoothPlastic
+		p.Material = material or PLASTIC
 		p.Reflectance = reflectance or 0
 		p.CanCollide = false
 		p.CanTouch = false
 		p.CanQuery = false
-		p.CastShadow = true
+		p.CastShadow = math.min(size.X, size.Y, size.Z) > 0.4
 		p.CFrame = origin * cf
 		if weldTo then
 			p.Anchored = false
 			p.Massless = true
-			local w = Instance.new("WeldConstraint")
+			local w = Instance.new(movable and "Weld" or "WeldConstraint")
 			w.Part0 = weldTo
 			w.Part1 = p
+			if movable then
+				w.C0 = weldTo.CFrame:Inverse() * p.CFrame
+			end
 			w.Parent = p
 		else
 			p.Anchored = true
 		end
-		p.Parent = model
+		p.Parent = kit.model
 		return p
 	end
-	local function framePiece(name, size, cf, shape)
-		return piece(name, size, cf, def.Frame, frameMat, shape, def.FrameReflectance)
+	function kit.ball(pos, d, color, material)
+		return kit.piece("Ball", V(d, d, d), CFrame.new(pos), color, material, Enum.PartType.Ball)
 	end
-	local accentMat = def.Neon and Enum.Material.Neon or Enum.Material.SmoothPlastic
-
-	-- крестовина из 5 лучей с колёсиками
-	for k = 0, 4 do
-		local rot = CFrame.Angles(0, math.rad(k * 72), 0)
-		framePiece("Leg", Vector3.new(0.35, 0.25, 1.5), CFrame.new(0, 0.6, 0) * rot * CFrame.new(0, 0, -0.75))
-		piece("Wheel", Vector3.new(0.5, 0.5, 0.5), CFrame.new(0, 0.25, 0) * rot * CFrame.new(0, 0, -1.45),
-			def.WheelColor or Color3.fromRGB(20, 20, 20), def.WheelColor and accentMat or Enum.Material.SmoothPlastic,
-			Enum.PartType.Ball)
+	-- вытянутый шар: мягкие подушки и обтекаемые корпуса
+	function kit.egg(size, cf, color, material, reflectance)
+		local p = kit.piece("Egg", size, cf, color, material, nil, reflectance)
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = p
+		return p
 	end
-
-	-- газлифт (ножка)
-	local poleBottom, poleTop = 0.6, seatTop - 0.4
-	framePiece("Pole", Vector3.new(poleTop - poleBottom, 0.35, 0.35),
-		CFrame.new(0, (poleBottom + poleTop) / 2, 0) * CFrame.Angles(0, 0, math.rad(90)), Enum.PartType.Cylinder)
-
-	-- сиденье
-	local seat = piece("Seat", Vector3.new(2.6, 0.5, 2.6), CFrame.new(0, seatTop - 0.25, 0.05 + fz), def.Seat, seatMat)
-	if def.Wings then
-		-- боковые валики на сиденье
-		for _, s in ipairs({ -1, 1 }) do
-			piece("SeatBolster", Vector3.new(0.35, 0.35, 2.4), CFrame.new(s * 1.2, seatTop + 0.1, 0.05 + fz),
-				def.Accent or def.Seat, accentMat)
+	-- круглый диск высотой h
+	function kit.disc(pos, d, h, color, material)
+		return kit.piece("Disc", V(h, d, d), CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90)), color, material, Enum.PartType.Cylinder)
+	end
+	-- трубка от точки a до точки b
+	function kit.tube(a, b, r, color, material, reflectance)
+		local dir = b - a
+		local up = math.abs(dir.Unit.Y) > 0.95 and Vector3.xAxis or Vector3.yAxis
+		return kit.piece("Tube", V(dir.Magnitude, r * 2, r * 2),
+			CFrame.lookAt((a + b) / 2, b, up) * CFrame.Angles(0, math.rad(90), 0), color, material, Enum.PartType.Cylinder, reflectance)
+	end
+	-- гнутая трубка через все точки, без острых углов
+	function kit.chain(points, r, color, material, closed)
+		for i, p in ipairs(points) do
+			kit.ball(p, r * 2, color, material)
+			local nextPoint = points[i + 1] or (closed and points[1])
+			if nextPoint then
+				kit.tube(p, nextPoint, r, color, material)
+			end
 		end
 	end
-
-	-- спинка, слегка откинута назад
-	local back = CFrame.new(0, seatTop, 0.75 + fz) * CFrame.Angles(math.rad(8), 0, 0)
-	piece("Back", Vector3.new(2.5, backH, 0.4), back * CFrame.new(0, backH / 2 + 0.1, 0), def.Seat, seatMat)
-
-	if def.Trim then
-		-- окантовка спинки
-		for _, s in ipairs({ -1, 1 }) do
-			piece("Trim", Vector3.new(0.12, backH, 0.45), back * CFrame.new(s * 1.25, backH / 2 + 0.1, 0), def.Trim, Enum.Material.Metal)
-		end
-		piece("TrimTop", Vector3.new(2.62, 0.12, 0.45), back * CFrame.new(0, backH + 0.1, 0), def.Trim, Enum.Material.Metal)
+	-- мягкий валик поперёк кресла; frame — система координат спинки
+	function kit.roll(frame, width, y, z, r, color, material)
+		local half = math.max(0.05, width / 2 - r)
+		kit.chain({ frame * V(-half, y, z), frame * V(half, y, z) }, r, color, material)
 	end
-
-	if def.Wings then
-		-- «крылья» по бокам спинки, как у гоночного сиденья
-		for _, s in ipairs({ -1, 1 }) do
-			piece("Wing", Vector3.new(0.4, backH * 0.75, 0.8), back * CFrame.new(s * 1.35, backH * 0.45, -0.15),
-				def.Accent or def.Seat, Enum.Material.SmoothPlastic)
+	-- сиденье из пяти валиков, спереди скруглено вниз
+	function kit.softSeat(width, r, color, material)
+		for i, drop in ipairs({ 0.16, 0.02, 0, 0, 0 }) do
+			kit.roll(CFrame.new(0, seatTop, kit.fz), width - drop * 2, -r - drop, -1.05 + (i - 1) * 0.55, r, color, material)
 		end
 	end
-
-	if def.Arms then
-		for _, s in ipairs({ -1, 1 }) do
-			framePiece("ArmPost", Vector3.new(0.25, 0.9, 0.25), CFrame.new(s * 1.35, seatTop + 0.4, 0.3 + fz))
-			piece("ArmPad", Vector3.new(0.4, 0.2, 1.6), CFrame.new(s * 1.35, seatTop + 0.95, 0.1 + fz),
-				def.Trim or def.Seat, def.Trim and Enum.Material.Metal or seatMat)
+	-- система координат спинки: начало у сиденья, слегка откинута назад
+	function kit.backFrame(tilt, z)
+		return CFrame.new(0, seatTop, (z or 0.9) + kit.fz) * CFrame.Angles(math.rad(tilt or 8), 0, 0)
+	end
+	-- крестовина: пять гнутых ножек с колёсами
+	function kit.wheels(color, material, wheelColor, wheelMaterial, hubColor)
+		kit.tube(V(0, 0.6, 0), V(0, seatTop - 0.45, 0), 0.2, color, material)
+		kit.disc(V(0, 0.72, 0), 0.8, 0.34, hubColor or color, material)
+		for k = 0, 4 do
+			local rot = CFrame.Angles(0, math.rad(k * 72), 0)
+			kit.chain({ rot * V(0, 0.76, -0.25), rot * V(0, 0.7, -0.85), rot * V(0, 0.48, -1.4) }, 0.15, color, material)
+			kit.ball(rot * V(0, 0.27, -1.45), 0.54, wheelColor, wheelMaterial)
 		end
 	end
-
-	if def.Headrest then
-		piece("Headrest", Vector3.new(1.6, 0.7, 0.4), back * CFrame.new(0, backH + 0.55, 0), def.Seat, seatMat)
+	-- вместо колёс светящаяся подушка: кресло парит
+	function kit.hover(bodyColor, glowColor, glowColor2)
+		kit.tube(V(0, 0.6, 0), V(0, seatTop - 0.5, 0), 0.3, bodyColor, PLASTIC)
+		kit.egg(V(2.7, 0.75, 2.7), CFrame.new(0, 0.62, 0), bodyColor)
+		kit.disc(V(0, 0.52, 0), 3.0, 0.14, glowColor, NEON)
+		kit.disc(V(0, 0.36, 0), 2.2, 0.12, glowColor2 or glowColor, NEON)
+		kit.disc(V(0, 0.22, 0), 1.3, 0.1, glowColor, NEON)
 	end
-	if def.Pillow then
-		piece("Pillow", Vector3.new(1.4, 0.55, 0.3), back * CFrame.new(0, backH - 0.4, -0.3), def.Pillow, Enum.Material.Fabric)
+	-- реактивный двигатель, сопло смотрит назад
+	function kit.engine(pos, r, bodyColor, ringColor)
+		kit.tube(pos + V(0, 0, -0.8), pos + V(0, 0, 0.8), r, bodyColor, PLASTIC)
+		kit.egg(V(r * 2, r * 2, r * 3), CFrame.new(pos + V(0, 0, -0.8)), bodyColor)
+		kit.tube(pos + V(0, 0, 0.45), pos + V(0, 0, 0.65), r * 1.14, ringColor, NEON)
+		local nozzle = kit.tube(pos + V(0, 0, 0.8), pos + V(0, 0, 0.95), r * 0.75, rgb(255, 170, 60), NEON)
+		local fire = Instance.new("ParticleEmitter")
+		fire.EmissionDirection = Enum.NormalId.Right -- ось X трубки сопла смотрит назад
+		fire.Color = ColorSequence.new(rgb(255, 240, 130), ringColor)
+		fire.Size = NumberSequence.new(r * 2, 0)
+		fire.Lifetime = NumberRange.new(0.15, 0.32)
+		fire.Rate = 55
+		fire.Speed = NumberRange.new(9, 13)
+		fire.SpreadAngle = Vector2.new(7, 7)
+		fire.LightEmission = 1
+		fire.Parent = nozzle
 	end
-
-	-- полоски на спинке сзади (их видно из-за спины игрока)
-	if def.Accent then
-		for _, s in ipairs({ -0.6, 0.6 }) do
-			piece("Stripe", Vector3.new(0.3, backH - 0.3, 0.06), back * CFrame.new(s, backH / 2 + 0.1, 0.22), def.Accent, accentMat)
+	-- светящийся след за креслом
+	function kit.trail(colors, width, lifetime, y)
+		local holder = kit.piece("TrailHolder", V(0.2, 0.2, 0.2), CFrame.new(0, 0, 1.2), Color3.new(1, 1, 1), PLASTIC)
+		holder.Transparency = 1
+		for i, color in ipairs(colors) do
+			local x = (i - (#colors + 1) / 2) * width
+			local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+			a.Position = V(x - width / 2, y or 0.6, 0)
+			b.Position = V(x + width / 2, y or 0.6, 0)
+			a.Parent = holder
+			b.Parent = holder
+			local trail = Instance.new("Trail")
+			trail.Attachment0 = a
+			trail.Attachment1 = b
+			trail.Color = ColorSequence.new(color)
+			trail.Transparency = NumberSequence.new(0.25, 1)
+			trail.WidthScale = NumberSequence.new(1, 0.3)
+			trail.Lifetime = lifetime
+			trail.LightEmission = 0.6
+			trail.FaceCamera = false
+			trail.Parent = holder
 		end
 	end
-
-	-- спойлер над спинкой
-	if def.Spoiler then
-		for _, s in ipairs({ -0.9, 0.9 }) do
-			framePiece("SpoilerPost", Vector3.new(0.2, 0.6, 0.2), back * CFrame.new(s, backH + 0.35, 0.25))
+	function kit.light(color, range)
+		local holder = kit.piece("LightHolder", V(0.2, 0.2, 0.2), CFrame.new(0, 0.8, 0), color, PLASTIC)
+		holder.Transparency = 1
+		local light = Instance.new("PointLight")
+		light.Color = color
+		light.Brightness = 2
+		light.Range = range
+		light.Parent = holder
+	end
+	-- пятиконечная звезда в плоскости XY
+	function kit.star(frame, radius, color, coreColor)
+		local points = {}
+		for i = 0, 9 do
+			local a = math.rad(90 + i * 36)
+			local rr = (i % 2 == 0) and radius or radius * 0.48
+			points[i + 1] = frame * V(math.cos(a) * rr, math.sin(a) * rr, 0)
 		end
-		piece("Spoiler", Vector3.new(3.4, 0.18, 0.9), back * CFrame.new(0, backH + 0.7, 0.35), def.Frame, Enum.Material.SmoothPlastic)
-		piece("SpoilerEdge", Vector3.new(3.4, 0.1, 0.12), back * CFrame.new(0, backH + 0.82, 0.8), def.Accent or def.Frame, accentMat)
+		kit.chain(points, radius * 0.13, color, NEON, true)
+		for i = 1, 9, 2 do
+			kit.tube(frame.Position, points[i], radius * 0.17, coreColor, NEON)
+		end
+		kit.egg(V(radius * 1.05, radius * 1.05, radius * 0.42), frame, color, PLASTIC)
 	end
+	return kit
+end
 
-	-- реактивные ускорители за спинкой с огнём
-	if def.Boosters then
-		for _, s in ipairs({ -0.75, 0.75 }) do
-			local by = seatTop + 0.9
-			piece("Booster", Vector3.new(1.8, 0.8, 0.8), CFrame.new(s, by, 1.65 + fz) * CFrame.Angles(0, math.rad(90), 0),
-				def.Frame, Enum.Material.Metal, Enum.PartType.Cylinder, 0.2)
-			local nozzle = piece("Nozzle", Vector3.new(0.6, 0.6, 0.15), CFrame.new(s, by, 2.6 + fz),
-				Color3.fromRGB(255, 150, 40), Enum.Material.Neon)
-			local fire = Instance.new("ParticleEmitter")
-			fire.EmissionDirection = Enum.NormalId.Back
-			fire.Color = ColorSequence.new(Color3.fromRGB(255, 240, 120), Color3.fromRGB(255, 80, 20))
-			fire.Size = NumberSequence.new(0.7, 0)
-			fire.Lifetime = NumberRange.new(0.15, 0.3)
-			fire.Rate = 60
-			fire.Speed = NumberRange.new(8, 12)
-			fire.SpreadAngle = Vector2.new(8, 8)
-			fire.LightEmission = 1
-			fire.Parent = nozzle
+local CHAIR_STYLES = {}
+
+-- Обычное: круглое сиденье и спинка-облачко с улыбкой
+function CHAIR_STYLES.basic(k)
+	local blue, light, white = rgb(70, 160, 245), rgb(130, 200, 255), rgb(245, 248, 255)
+	k.wheels(white, PLASTIC, rgb(70, 80, 105), PLASTIC)
+	k.disc(V(0, k.top - 0.4, k.fz), 2.7, 0.3, rgb(45, 115, 205))
+	k.egg(V(2.75, 0.8, 2.75), CFrame.new(0, k.top - 0.35, k.fz), blue)
+	local f = k.backFrame(7, 0.95)
+	k.chain({ V(0, k.top - 0.5, 0.6), V(0, k.top - 0.35, 1.25), f * V(0, 0.2, 0.42), f * V(0, 0.55, 0.2) }, 0.15, white)
+	k.egg(V(2.5, 2.1, 0.75), f * CFrame.new(0, 1.35, 0), blue)
+	k.egg(V(1.9, 1.5, 0.5), f * CFrame.new(0, 1.38, -0.18), light)
+	-- улыбка сзади: её видит тот, кто едет
+	for _, s in ipairs({ -1, 1 }) do
+		k.egg(V(0.28, 0.46, 0.2), f * CFrame.new(s * 0.42, 1.75, 0.33), white)
+	end
+	k.chain({ f * V(-0.55, 1.3, 0.35), f * V(-0.3, 1.08, 0.36), f * V(0, 1.0, 0.36), f * V(0.3, 1.08, 0.36), f * V(0.55, 1.3, 0.35) }, 0.08, white)
+end
+
+-- Кресло босса: пухлая кожа валиками, «уши», хромированные дуги, золотые пуговицы
+function CHAIR_STYLES.boss(k)
+	local brown, dark, gold = rgb(150, 80, 38), rgb(112, 56, 25), rgb(245, 195, 70)
+	k.wheels(CHROME, METAL, rgb(45, 35, 35), PLASTIC, gold)
+	k.softSeat(2.9, 0.36, brown, LEATHER)
+	local f = k.backFrame(9, 0.98)
+	local widths = { 2.3, 2.55, 2.75, 2.85, 2.8, 2.6 }
+	for i, w in ipairs(widths) do
+		k.roll(f, w, 0.35 + (i - 1) * 0.5, (i <= 2) and -0.08 or 0, 0.36, (i % 2 == 0) and dark or brown, LEATHER)
+	end
+	k.roll(f, 2.05, 3.5, -0.1, 0.44, brown, LEATHER)
+	for _, s in ipairs({ -1, 1 }) do
+		-- «уши» по бокам
+		k.chain({ f * V(s * 1.38, 1.7, -0.1), f * V(s * 1.45, 2.4, -0.34), f * V(s * 1.22, 3.05, -0.3) }, 0.27, dark, LEATHER)
+		-- дуга подлокотника и мягкая накладка
+		k.chain({ V(s * 1.45, k.top - 0.5, 0.75), V(s * 1.72, k.top + 0.2, 0.75), V(s * 1.68, k.top + 0.85, 0.5), V(s * 1.68, k.top + 0.85, -0.7),
+			V(s * 1.72, k.top + 0.2, -0.95), V(s * 1.45, k.top - 0.5, -0.75) }, 0.1, CHROME, METAL)
+		k.chain({ V(s * 1.68, k.top + 1.0, 0.5), V(s * 1.68, k.top + 1.0, -0.75) }, 0.2, dark, LEATHER)
+	end
+	for _, y in ipairs({ 1.1, 2.1 }) do
+		for _, x in ipairs({ -0.75, 0, 0.75 }) do
+			k.ball(f * V(x, y, 0.34), 0.2, gold, METAL)
+			k.ball(f * V(x, y, -0.34), 0.18, gold, METAL)
 		end
 	end
+	-- табличка на спинке
+	local plate = k.piece("Plate", V(1.5, 0.5, 0.1), f * CFrame.new(0, 2.6, 0.42), gold, METAL)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Back
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 120
+	gui.Parent = plate
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.TextScaled = true
+	text.Font = Enum.Font.GothamBlack
+	text.TextColor3 = rgb(90, 45, 15)
+	text.Text = "БОСС"
+	text.Parent = gui
+end
 
-	-- корона с камнями
-	if def.Crown then
-		local cb = back * CFrame.new(0, backH + 0.4, 0)
-		piece("CrownBand", Vector3.new(1.9, 0.5, 0.5), cb, def.Frame, Enum.Material.Foil, nil, 0.2)
-		for _, s in ipairs({ -0.7, 0, 0.7 }) do
-			piece("CrownSpike", Vector3.new(0.35, s == 0 and 0.9 or 0.7, 0.35), cb * CFrame.new(s, s == 0 and 0.65 or 0.55, 0),
-				def.Frame, Enum.Material.Foil, nil, 0.2)
-			piece("Gem", Vector3.new(0.3, 0.3, 0.3), cb * CFrame.new(s, 0, -0.27),
-				s == 0 and Color3.fromRGB(60, 120, 255) or Color3.fromRGB(255, 30, 60), Enum.Material.Neon, Enum.PartType.Ball)
+-- Геймерское: гоночный «ковш», неоновый контур и кошачьи ушки
+function CHAIR_STYLES.gamer(k)
+	local black, red, pink = rgb(32, 32, 42), rgb(255, 45, 75), rgb(255, 110, 190)
+	k.wheels(rgb(45, 45, 58), PLASTIC, red, NEON, red)
+	k.softSeat(2.1, 0.34, black, PLASTIC)
+	local f = k.backFrame(8, 0.98)
+	for i = 1, 6 do
+		k.roll(f, (i == 5) and 2.1 or 1.8, 0.3 + (i - 1) * 0.5, (i <= 2) and -0.06 or 0.04, 0.34, black)
+	end
+	for _, s in ipairs({ -1, 1 }) do
+		-- красный борт одной линией: от колена через бок до плеча
+		k.chain({ V(s * 1.16, k.top - 0.28, -1.15), V(s * 1.28, k.top + 0.02, -0.3), V(s * 1.28, k.top + 0.05, 0.6) }, 0.3, red)
+		k.chain({ f * V(s * 1.2, 0.35, -0.12), f * V(s * 1.1, 1.3, -0.2), f * V(s * 1.42, 2.2, -0.25), f * V(s * 1.25, 2.85, -0.1), f * V(s * 0.72, 3.4, 0) }, 0.3, red)
+		k.chain({ f * V(s * 1.42, 0.4, 0.12), f * V(s * 1.33, 1.3, 0.08), f * V(s * 1.68, 2.2, 0.02), f * V(s * 1.48, 2.98, 0.08), f * V(s * 0.8, 3.66, 0.08) }, 0.07, pink, NEON)
+		-- ушки
+		k.chain({ f * V(s * 0.42, 3.62, 0), f * V(s * 0.98, 4.4, 0), f * V(s * 1.2, 3.4, 0) }, 0.15, black)
+		k.chain({ f * V(s * 0.6, 3.66, 0), f * V(s * 0.95, 4.1, 0), f * V(s * 1.05, 3.55, 0) }, 0.1, pink, NEON)
+		-- подлокотник
+		k.tube(V(s * 1.62, k.top - 0.3, 0.1), V(s * 1.62, k.top + 0.75, 0.1), 0.12, rgb(60, 60, 75))
+		k.chain({ V(s * 1.62, k.top + 0.85, 0.5), V(s * 1.62, k.top + 0.85, -0.6) }, 0.19, black)
+	end
+	k.chain({ f * V(-0.72, 3.4, 0), f * V(0.72, 3.4, 0) }, 0.3, red)
+	k.roll(f, 1.35, 2.95, -0.36, 0.24, red)
+	k.roll(f, 1.5, 0.75, -0.42, 0.22, red)
+	-- молния сзади
+	k.chain({ f * V(0.35, 2.5, 0.42), f * V(-0.3, 1.65, 0.42), f * V(0.3, 1.65, 0.42), f * V(-0.35, 0.8, 0.42) }, 0.1, pink, NEON)
+	k.trail({ red }, 1.6, 0.35)
+	k.light(red, 8)
+end
+
+-- Турбо: белая капсула, парит на неоне, два реактивных двигателя
+function CHAIR_STYLES.turbo(k)
+	local white, navy, cyan = rgb(245, 250, 255), rgb(35, 50, 115), rgb(0, 225, 255)
+	k.hover(white, cyan, rgb(120, 245, 255))
+	k.egg(V(3.2, 1.5, 3.3), CFrame.new(0, k.top - 0.62, 0.1 + k.fz), white, PLASTIC, 0.05)
+	k.egg(V(2.5, 0.7, 2.7), CFrame.new(0, k.top - 0.22, k.fz), navy)
+	local f = k.backFrame(10, 1.05)
+	k.egg(V(3.0, 3.9, 1.15), f * CFrame.new(0, 1.65, 0.1), white, PLASTIC, 0.05)
+	k.egg(V(2.2, 3.1, 0.7), f * CFrame.new(0, 1.6, -0.28), navy)
+	k.egg(V(1.35, 0.6, 0.5), f * CFrame.new(0, 2.85, -0.42), cyan)
+	-- светящийся контур спинки
+	local rim = {}
+	for i = 0, 13 do
+		local a = math.rad(i * 360 / 14)
+		rim[i + 1] = f * V(math.cos(a) * 1.52, 1.65 + math.sin(a) * 1.95, 0.05)
+	end
+	k.chain(rim, 0.075, cyan, NEON, true)
+	for _, s in ipairs({ -1, 1 }) do
+		k.engine(V(s * 1.78, k.top + 0.45, 1.05 + k.fz), 0.44, white, cyan)
+		k.tube(V(s * 1.2, k.top + 0.1, 0.9 + k.fz), V(s * 1.7, k.top + 0.4, 1.0 + k.fz), 0.2, navy)
+		-- стойка и боковина антикрыла
+		k.chain({ f * V(s * 0.85, 3.0, 0.4), f * V(s * 0.95, 3.75, 0.85) }, 0.13, navy)
+		k.egg(V(0.26, 0.95, 1.5), f * CFrame.new(s * 2.2, 3.85, 0.95), navy)
+		k.chain({ V(s * 1.62, k.top + 0.78, 0.3), V(s * 1.62, k.top + 0.78, -0.75) }, 0.2, white)
+	end
+	-- антикрыло
+	for _, wing in ipairs({ { 0.75, 0.2, white }, { 0.98, 0.17, cyan }, { 1.2, 0.13, white } }) do
+		k.chain({ f * V(-2.2, 3.72, wing[1]), f * V(-1.1, 3.86, wing[1]), f * V(1.1, 3.86, wing[1]), f * V(2.2, 3.72, wing[1]) }, wing[2], wing[3])
+	end
+	-- шевроны сзади
+	for i = 0, 2 do
+		local y = 1.0 + i * 0.55
+		k.chain({ f * V(-0.55, y, 0.66), f * V(0, y + 0.38, 0.72), f * V(0.55, y, 0.66) }, 0.09, cyan, NEON)
+	end
+	k.trail({ cyan, rgb(90, 140, 255) }, 1.0, 0.5)
+	k.light(cyan, 11)
+end
+
+-- Золотой трон: бархат в золотой арке, корона, завитки и солнце за спинкой
+function CHAIR_STYLES.gold(k)
+	local gold, bright, velvet, deep = rgb(255, 196, 45), rgb(255, 226, 120), rgb(195, 20, 50), rgb(150, 10, 40)
+	k.wheels(gold, FOIL, gold, FOIL, rgb(255, 40, 75))
+	k.softSeat(2.7, 0.36, velvet, Enum.Material.Fabric)
+	k.chain({ V(-1.45, k.top - 0.5, -1.25), V(0, k.top - 0.62, -1.42), V(1.45, k.top - 0.5, -1.25), V(1.5, k.top - 0.5, 1.2), V(-1.5, k.top - 0.5, 1.2) }, 0.2, gold, FOIL, true)
+	local f = k.backFrame(7, 1.0)
+	for i = 1, 7 do
+		k.roll(f, ({ 2.4, 2.4, 2.4, 2.4, 2.3, 2.0, 1.4 })[i], 0.35 + (i - 1) * 0.5, 0, 0.35, (i % 2 == 0) and deep or velvet, Enum.Material.Fabric)
+	end
+	-- золотая арка вокруг спинки
+	k.chain({ f * V(-1.4, 0, 0), f * V(-1.45, 1.3, 0), f * V(-1.5, 2.5, 0), f * V(-1.2, 3.25, 0), f * V(-0.6, 3.75, 0), f * V(0, 3.95, 0),
+		f * V(0.6, 3.75, 0), f * V(1.2, 3.25, 0), f * V(1.5, 2.5, 0), f * V(1.45, 1.3, 0), f * V(1.4, 0, 0) }, 0.2, gold, FOIL)
+	for _, s in ipairs({ -1, 1 }) do
+		k.ball(f * V(s * 1.5, 2.6, 0), 0.62, bright, FOIL)
+		-- подлокотник заканчивается завитком
+		local curl = { V(s * 1.62, k.top - 0.4, 0.9), V(s * 1.66, k.top + 0.6, 0.85), V(s * 1.66, k.top + 0.95, 0.2), V(s * 1.66, k.top + 0.98, -0.7) }
+		for i = 0, 5 do
+			local a, r = math.rad(90 + i * 62), 0.44 - i * 0.055
+			table.insert(curl, V(s * 1.66, k.top + 0.54 + math.sin(a) * r, -0.9 + math.cos(a) * r))
+		end
+		k.chain(curl, 0.15, gold, FOIL)
+		k.ball(V(s * 1.8, k.top + 0.54, -0.9), 0.3, rgb(255, 40, 75), NEON)
+	end
+	-- корона стоит прямо на арке
+	local c = f * CFrame.new(0, 4.2, 0)
+	local band = {}
+	for i = 0, 9 do
+		local a = math.rad(i * 36)
+		band[i + 1] = c * V(math.cos(a) * 0.8, 0, math.sin(a) * 0.6)
+		local high = (i % 2 == 0) and 0.62 or 0.34
+		local tip = c * V(math.cos(a) * 0.92, high, math.sin(a) * 0.7)
+		k.tube(band[i + 1], tip, 0.17, gold, FOIL)
+		if i % 2 == 0 then
+			k.ball(tip + V(0, 0.08, 0), 0.34, (i % 4 == 0) and rgb(70, 140, 255) or rgb(255, 40, 75), NEON)
+		else
+			k.ball(tip, 0.34, gold, FOIL)
 		end
 	end
+	k.chain(band, 0.22, gold, FOIL, true)
+	k.egg(V(1.3, 0.9, 1.0), c * CFrame.new(0, 0.12, 0), deep)
+	-- солнце за спинкой: видно и спереди, и сзади
+	local sun = f * CFrame.new(0, 2.3, 0.4)
+	for i = 0, 10 do
+		local a = math.rad(-20 + i * 22)
+		local long = (i % 2 == 0) and 2.75 or 2.25
+		k.tube(sun * V(math.cos(a) * 1.5, math.sin(a) * 1.5, 0), sun * V(math.cos(a) * long, math.sin(a) * long, 0.1), 0.09, bright, NEON)
+	end
+	k.egg(V(1.5, 1.5, 0.5), sun * CFrame.new(0, -0.3, 0), gold, FOIL)
+	k.ball(sun * V(0, -0.3, 0.02), 0.8, rgb(255, 40, 75), NEON)
+	local sparkles = Instance.new("Sparkles")
+	sparkles.SparkleColor = bright
+	sparkles.Parent = k.model:FindFirstChildWhichIsA("BasePart")
+	k.trail({ bright, gold, bright }, 0.8, 0.6)
+	k.light(rgb(255, 205, 80), 13)
+end
 
-	-- подсветка снизу
-	if def.Glow then
-		local glow = piece("Glow", Vector3.new(2.2, 0.1, 2.2), CFrame.new(0, 0.45, 0), def.Glow, Enum.Material.Neon)
-		if def.Light then
-			local light = Instance.new("PointLight")
-			light.Color = def.Glow
-			light.Brightness = 2
-			light.Range = 10
-			light.Parent = glow
+-- «Комета» за Robux: светящиеся крылья, звезда, двигатели, радужный хвост и звёзды на орбите
+function CHAIR_STYLES.comet(k)
+	local space, violet, pink, cyan, star = rgb(48, 28, 120), rgb(150, 80, 255), rgb(255, 90, 215), rgb(80, 225, 255), rgb(255, 235, 110)
+	k.hover(space, pink, cyan)
+	k.egg(V(3.3, 1.6, 3.4), CFrame.new(0, k.top - 0.66, 0.1 + k.fz), space, PLASTIC, 0.08)
+	k.egg(V(2.6, 0.72, 2.8), CFrame.new(0, k.top - 0.22, k.fz), violet)
+	local f = k.backFrame(10, 1.05)
+	k.egg(V(3.0, 4.1, 1.15), f * CFrame.new(0, 1.75, 0.1), space, PLASTIC, 0.08)
+	k.egg(V(2.2, 3.2, 0.7), f * CFrame.new(0, 1.65, -0.28), violet)
+	k.egg(V(1.4, 0.62, 0.5), f * CFrame.new(0, 2.95, -0.42), pink)
+	local rim = {}
+	for i = 0, 13 do
+		local a = math.rad(i * 360 / 14)
+		rim[i + 1] = f * V(math.cos(a) * 1.52, 1.75 + math.sin(a) * 2.05, 0.05)
+	end
+	k.chain(rim, 0.09, pink, NEON, true)
+	-- крылья: пять перьев с каждой стороны, от розового к голубому
+	local feather = { pink, rgb(225, 95, 240), violet, rgb(110, 140, 255), cyan }
+	for _, s in ipairs({ -1, 1 }) do
+		for i, color in ipairs(feather) do
+			local a = math.rad(72 - (i - 1) * 24)
+			local long = 2.7 - math.abs(i - 2) * 0.32
+			local root = f * V(s * 1.25, 2.3 - i * 0.2, 0.45)
+			local last = root
+			for j = 1, 4 do
+				local t = j / 4
+				local point = root + V(s * math.cos(a) * long * t, math.sin(a) * long * t + math.sin(t * math.pi) * 0.22, 0.6 * t)
+				k.tube(last, point, 0.24 - j * 0.035, color, NEON)
+				k.ball(point, 0.48 - j * 0.07, color, NEON)
+				last = point
+			end
 		end
+		k.engine(V(s * 1.72, k.top + 0.3, 1.0 + k.fz), 0.4, space, pink)
+		k.chain({ V(s * 1.62, k.top + 0.78, 0.3), V(s * 1.62, k.top + 0.78, -0.75) }, 0.2, violet)
 	end
-
-	if def.Sparkle then
-		local sparkles = Instance.new("Sparkles")
-		sparkles.SparkleColor = def.Glow or def.Frame
-		sparkles.Parent = seat
+	k.star(f * CFrame.new(0, 1.9, 0.78), 0.85, star, rgb(255, 250, 200))
+	k.star(f * CFrame.new(0, 4.35, 0.05), 0.62, star, rgb(255, 250, 200))
+	-- звёздочки на орбите: их крутит клиент
+	for i = 0, 3 do
+		local a = math.rad(i * 90)
+		local orb = k.piece("Orbit", V(0.4, 0.4, 0.4), CFrame.new(math.cos(a) * 2.7, k.top + 1.2, math.sin(a) * 2.7),
+			({ star, pink, cyan, violet })[i + 1], NEON, Enum.PartType.Ball, 0, true)
+		orb:SetAttribute("OrbitAngle", i * 90)
+		orb:SetAttribute("OrbitRadius", 2.7)
 	end
+	local sparkles = Instance.new("Sparkles")
+	sparkles.SparkleColor = pink
+	sparkles.Parent = k.model:FindFirstChildWhichIsA("BasePart")
+	k.trail({ rgb(255, 80, 120), rgb(255, 190, 70), rgb(110, 255, 140), cyan, violet }, 0.75, 1.1)
+	k.light(violet, 15)
+end
 
-	return model
+local function buildChairModel(def, origin, seatTop, weldTo)
+	local kit = chairKit(origin, seatTop, weldTo)
+	CHAIR_STYLES[def.Style](kit)
+	return kit.model
 end
 
 -- Кресло на персонаже: сиденье под тазом, ножка тянется до пола,
@@ -612,10 +882,7 @@ local function applyChair(player)
 	local hrp = char:FindFirstChild("HumanoidRootPart")
 	if not hum or not hrp then return end
 
-	local def = CHAIR_BY_ID[d.Equipped]
-	if not def or not ownsChair(player, d, def) then
-		def = CHAIRS[1]
-	end
+	local def = currentChair(player, d)
 	local old = char:FindFirstChild("Chair")
 	if old then
 		old:Destroy()
@@ -792,7 +1059,12 @@ local function onCheckpoint(player, i)
 	d.Stage = i
 	local reward = earn(player, d, CONFIG.CheckpointReward)
 
-	if i < TOTAL_STAGES then
+	if i < TOTAL_STAGES and i % CONFIG.ZoneLength == 0 then
+		reward += earn(player, d, CONFIG.ZoneReward)
+		refresh(player)
+		notify(player, string.format("Зона %d пройдена!   +%d монет", i // CONFIG.ZoneLength, reward), "good")
+		return
+	elseif i < TOTAL_STAGES then
 		refresh(player)
 		notify(player, string.format("Чекпоинт %d/%d   +%d монет", i, TOTAL_STAGES, reward), "good")
 		return
@@ -1303,8 +1575,8 @@ for i, def in ipairs(CHAIRS) do
 	chair.Parent = lobby
 
 	local priceText = def.Pass and "Эксклюзив" or def.Price == 0 and "Бесплатно" or (fmt(def.Price) .. " монет")
-	label(pedestal, string.format("%s\n%s\nСкорость %d · Прыжок %d", def.Name, priceText, def.Speed, def.Jump),
-		(def.Price == 0 and not def.Pass) and WHITE or COLORS.gold, 9, 9, 3.5)
+	label(pedestal, string.format("%s\n%s\nМонеты ×%s", def.Name, priceText, tostring(def.Coins)),
+		(def.Price == 0 and not def.Pass) and WHITE or COLORS.gold, 10.5, 9, 3.5)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Открыть магазин"
@@ -1481,17 +1753,32 @@ plant(Vector3.new(-105, 0, -55))
 local cx, cy = 0, 0
 local buildingStage = 1
 
--- У каждого этапа свой цвет пола и краёв, цвета идут по кругу
-local STAGE_THEMES = {
-	{ floor = Color3.fromRGB(120, 195, 255), trim = Color3.fromRGB(40, 115, 230) },  -- голубой
-	{ floor = Color3.fromRGB(130, 230, 170), trim = Color3.fromRGB(30, 160, 95) },   -- мятный
-	{ floor = Color3.fromRGB(195, 170, 255), trim = Color3.fromRGB(120, 75, 220) },  -- лавандовый
-	{ floor = Color3.fromRGB(255, 195, 145), trim = Color3.fromRGB(240, 115, 45) },  -- персиковый
-	{ floor = Color3.fromRGB(255, 232, 125), trim = Color3.fromRGB(225, 160, 15) },  -- лимонный
-	{ floor = Color3.fromRGB(255, 175, 210), trim = Color3.fromRGB(230, 75, 140) },  -- розовый
+-- Трасса делится на зоны по ZoneLength этапов. У каждой зоны своё название и свои цвета пола
+local ZONES = {
+	{ Name = "РЕСЕПШН", Color = Color3.fromRGB(60, 200, 90), Themes = {
+		{ floor = Color3.fromRGB(120, 195, 255), trim = Color3.fromRGB(40, 115, 230) },  -- голубой
+		{ floor = Color3.fromRGB(130, 230, 170), trim = Color3.fromRGB(30, 160, 95) },   -- мятный
+	} },
+	{ Name = "ОПЕНСПЕЙС", Color = Color3.fromRGB(255, 150, 40), Themes = {
+		{ floor = Color3.fromRGB(255, 232, 125), trim = Color3.fromRGB(225, 160, 15) },  -- лимонный
+		{ floor = Color3.fromRGB(255, 195, 145), trim = Color3.fromRGB(240, 115, 45) },  -- персиковый
+	} },
+	{ Name = "СКЛАД", Color = Color3.fromRGB(190, 110, 50), Themes = {
+		{ floor = Color3.fromRGB(225, 180, 125), trim = Color3.fromRGB(150, 90, 40) },   -- картонный
+		{ floor = Color3.fromRGB(170, 205, 215), trim = Color3.fromRGB(65, 120, 145) },  -- стальной
+	} },
+	{ Name = "СЕРВЕРНАЯ", Color = Color3.fromRGB(0, 170, 220), Themes = {
+		{ floor = Color3.fromRGB(62, 72, 128), trim = Color3.fromRGB(0, 225, 255) },     -- тёмно-синий с неоном
+		{ floor = Color3.fromRGB(84, 62, 138), trim = Color3.fromRGB(190, 100, 255) },   -- тёмно-фиолетовый с неоном
+	} },
+	{ Name = "КРЫША", Color = Color3.fromRGB(235, 80, 150), Themes = {
+		{ floor = Color3.fromRGB(255, 175, 210), trim = Color3.fromRGB(230, 75, 140) },  -- розовый закат
+		{ floor = Color3.fromRGB(195, 170, 255), trim = Color3.fromRGB(120, 75, 220) },  -- лавандовый
+	} },
 }
 local function stageTheme()
-	return STAGE_THEMES[(buildingStage - 1) % #STAGE_THEMES + 1]
+	local zone = ZONES[math.min(#ZONES, (buildingStage - 1) // CONFIG.ZoneLength + 1)]
+	return zone.Themes[(buildingStage - 1) % #zone.Themes + 1]
 end
 
 local function slab(len, opts)
@@ -1516,7 +1803,7 @@ local function slab(len, opts)
 						Name = "FloorTile",
 						Size = Vector3.new(len / rows, 0.04, width / cols),
 						CFrame = CFrame.new(cx + (r - 0.5) * len / rows, cy, (c - 0.5) * width / cols - width / 2),
-						Color = theme.floor:Lerp(Color3.new(1, 1, 1), 0.38),
+						Color = theme.floor:Lerp(Color3.new(1, 1, 1), theme.floor.G < 0.4 and 0.12 or 0.38),
 						Material = Enum.Material.SmoothPlastic,
 						CanCollide = false,
 						CastShadow = false,
@@ -1602,15 +1889,15 @@ local function planks(len, width)
 end
 
 -- Лужи кофе: ряды круглых луж в шахматном порядке, их можно объехать;
--- каждая третья разлита на всю ширину, её надо перепрыгнуть
-local function puddles(len, count)
+-- каждая третья разлита на всю ширину, её надо перепрыгнуть (easy = true убирает такие)
+local function puddles(len, count, easy)
 	local startX = cx
 	slab(len)
 	local step = len / (count + 1)
 	local spacing = 13
 	for i = 1, count do
 		local px = startX + step * i
-		if i % 3 == 0 then
+		if i % 3 == 0 and not easy then
 			hazard({
 				Name = "Coffee",
 				Size = Vector3.new(4.5, 0.6, W),
@@ -1620,13 +1907,16 @@ local function puddles(len, count)
 				Transparency = 0.1,
 			})
 		else
-			local n = (i % 3 == 1) and 4 or 3
+			local n = (i % 2 == 1) and 3 or 2
+			if not easy then
+				n = (i % 3 == 1) and 4 or 3
+			end
 			for k = 1, n do
 				hazard({
 					Name = "Coffee",
 					Shape = Enum.PartType.Cylinder,
 					Size = Vector3.new(0.6, 9, 9),
-					CFrame = CFrame.new(px, cy + 0.3, (k - (n + 1) / 2) * spacing) * VERTICAL,
+					CFrame = CFrame.new(px, cy + 0.3, (k - (n + 1) / 2) * (easy and 17 or spacing)) * VERTICAL,
 					Color = COLORS.coffee,
 					Material = Enum.Material.SmoothPlastic,
 					Transparency = 0.1,
@@ -1956,6 +2246,207 @@ local function zigzag(count, segLen, width, offset)
 	end
 end
 
+-- Стеклянные перегородки: в каждой один проход, искать его надо то слева, то справа
+local function maze(rows, opening)
+	local startX = cx
+	slab(rows * 17 + 6)
+	local spots = { -13, 13, 0, 15, -15 }
+	for r = 1, rows do
+		local px = startX + r * 17 - 6
+		local z = spots[(r - 1) % #spots + 1]
+		local function wall(z0, z1)
+			if z1 - z0 < 1 then return end
+			newPart({
+				Name = "Partition",
+				Size = Vector3.new(1.2, 8, z1 - z0),
+				CFrame = CFrame.new(px, cy + 4, (z0 + z1) / 2),
+				Color = COLORS.glass,
+				Material = Enum.Material.Glass,
+				Transparency = 0.35, -- сквозь стекло видно, и камера в него не упирается
+			})
+			for _, y in ipairs({ 0.3, 8.2 }) do
+				newPart({
+					Name = "PartitionFrame",
+					Size = Vector3.new(1.5, 0.5, z1 - z0),
+					CFrame = CFrame.new(px, cy + y, (z0 + z1) / 2),
+					Color = stageTheme().trim,
+					CanCollide = false,
+				}, decor)
+			end
+		end
+		wall(-W / 2, z - opening / 2)
+		wall(z + opening / 2, W / 2)
+		-- колонны по краям прохода видно издалека
+		for _, side in ipairs({ -1, 1 }) do
+			newPart({
+				Name = "DoorPost",
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(9.2, 1.4, 1.4),
+				CFrame = CFrame.new(px, cy + 4.6, z + side * opening / 2) * VERTICAL,
+				Color = COLORS.checkpoint,
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+			}, decor)
+		end
+	end
+end
+
+-- Низкие барьеры на всю ширину: перепрыгнуть
+local function hurdles(len, count)
+	local startX = cx
+	slab(len)
+	local step = len / (count + 0.5)
+	for i = 1, count do
+		local px = startX + step * (i - 0.2)
+		hazard({
+			Name = "Hurdle",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(W, 1.5, 1.5),
+			CFrame = CFrame.new(px, cy + 0.75, 0) * CFrame.Angles(0, math.rad(90), 0),
+			Color = COLORS.danger,
+			Material = Enum.Material.SmoothPlastic,
+		})
+		for z = -20, 20, 8 do
+			newPart({
+				Name = "HurdleStripe",
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(3, 1.6, 1.6),
+				CFrame = CFrame.new(px, cy + 0.75, z) * CFrame.Angles(0, math.rad(90), 0),
+				Color = Color3.new(1, 1, 1),
+				CanCollide = false,
+			}, decor)
+		end
+	end
+end
+
+-- Горки: просто прокатиться
+local function hills(count)
+	for _ = 1, count do
+		local startX = cx
+		slab(34)
+		local function slope(x, angle)
+			local w = Instance.new("WedgePart")
+			w.Name = "Hill"
+			w.Anchored = true
+			w.TopSurface = Enum.SurfaceType.Smooth
+			w.BottomSurface = Enum.SurfaceType.Smooth
+			w.Size = Vector3.new(W - 6, 3.5, 11)
+			w.CFrame = CFrame.new(x, cy + 1.75, 0) * CFrame.Angles(0, math.rad(angle), 0)
+			w.Color = stageTheme().trim
+			w.Material = Enum.Material.SmoothPlastic
+			w.Parent = course
+		end
+		slope(startX + 9.5, 90)
+		newPart({
+			Name = "Hill",
+			Size = Vector3.new(6, 3.5, W - 6),
+			CFrame = CFrame.new(startX + 18, cy + 1.75, 0),
+			Color = stageTheme().trim,
+			Material = Enum.Material.SmoothPlastic,
+		})
+		slope(startX + 26.5, -90)
+	end
+end
+
+-- Батуты: наехал и взлетел на площадку выше
+local function bouncers(count, rise)
+	for _ = 1, count do
+		local startX = cx
+		slab(18)
+		for lane = -1, 1 do
+			local z = lane * W / 3
+			newPart({
+				Name = "BouncerRing",
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(0.5, 12, 12),
+				CFrame = CFrame.new(startX + 11.5, cy + 0.2, z) * VERTICAL,
+				Color = Color3.new(1, 1, 1),
+				CanCollide = false,
+			}, decor)
+			local pad = newPart({
+				Name = "Bouncer",
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(0.6, 10.5, 10.5),
+				CFrame = CFrame.new(startX + 11.5, cy + 0.3, z) * VERTICAL,
+				Color = Color3.fromRGB(255, 90, 200),
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+			}, movers)
+			pad:SetAttribute("Kind", "Bouncer")
+			pad:SetAttribute("Power", math.sqrt(2 * 196.2 * (rise + 5))) -- хватает подняться на 5 выше площадки
+		end
+		cx += 4
+		cy += rise
+		deskLegs(slab(26, { name = "Desk", color = COLORS.desk, material = Enum.Material.Wood }))
+	end
+end
+
+-- Рулоны бумаги катятся навстречу по трём дорожкам, по очереди (period: за сколько секунд проезжают этап)
+local function rollers(len, period)
+	local startX = cx
+	slab(len)
+	local travel = len - 8
+	local perLane = math.max(1, math.floor(travel / 30 + 0.5))
+	for lane = -1, 1 do
+		for k = 1, perLane do
+			local base = CFrame.new(startX + len - 3, cy + 2.1, lane * W / 3) * CFrame.Angles(0, math.rad(90), 0)
+			local roll = hazard({
+				Name = "Roller",
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(10.5, 4.2, 4.2),
+				CFrame = base,
+				Color = COLORS.danger,
+				Material = Enum.Material.SmoothPlastic,
+			})
+			local core = newPart({
+				Name = "RollerCore",
+				Size = Vector3.new(11, 2.2, 2.2),
+				CFrame = base,
+				Color = Color3.new(1, 1, 1),
+				CanCollide = false,
+			}, movers)
+			for _, part in ipairs({ roll, core }) do
+				part:SetAttribute("Kind", "Roller")
+				part:SetAttribute("Dist", travel)
+				part:SetAttribute("Period", period)
+				part:SetAttribute("Phase", (k - 1) / perLane + (lane + 1) / 3 / perLane)
+			end
+		end
+	end
+	-- «принтер», из которого выезжают рулоны
+	for _, side in ipairs({ -1, 1 }) do
+		newPart({ Name = "PrinterPost", Size = Vector3.new(3, 9, 2), CFrame = CFrame.new(startX + len - 2, cy + 4.5, side * (W / 2 + 1)),
+			Color = Color3.fromRGB(235, 238, 245), CanCollide = false }, decor)
+	end
+	newPart({ Name = "PrinterTop", Size = Vector3.new(4, 3, W + 4), CFrame = CFrame.new(startX + len - 2, cy + 9.5, 0),
+		Color = Color3.fromRGB(235, 238, 245), CanCollide = false }, decor)
+	newPart({ Name = "PrinterLight", Size = Vector3.new(0.2, 0.5, W - 4), CFrame = CFrame.new(startX + len - 4.1, cy + 8.7, 0),
+		Color = Color3.fromRGB(90, 230, 120), Material = Enum.Material.Neon, CanCollide = false }, decor)
+end
+
+-- Платформы ездят поперёк трассы и везут с собой
+local function ferry(count, amplitude, period)
+	for k = 1, count do
+		cx += 4
+		local plate = newPart({
+			Name = "Ferry",
+			Size = Vector3.new(12, 1.6, 18),
+			CFrame = CFrame.new(cx + 6, cy - 0.8, 0),
+			Color = Color3.fromRGB(255, 205, 60),
+			Material = Enum.Material.SmoothPlastic,
+		}, movers)
+		plate:SetAttribute("Kind", "Ferry")
+		plate:SetAttribute("Amplitude", amplitude)
+		plate:SetAttribute("Period", period)
+		plate:SetAttribute("Phase", k * 0.3)
+		-- рельс показывает, докуда доедет платформа
+		newPart({ Name = "FerryRail", Size = Vector3.new(1.2, 0.8, 2 * amplitude + 18), CFrame = CFrame.new(cx + 6, cy - 2.4, 0),
+			Color = COLORS.metal, Material = Enum.Material.Metal, CanCollide = false }, decor)
+		cx += 12
+	end
+	cx += 4
+end
+
 -- Круглые ворота над трассой (старт и финиш): колонны с кольцами, арка и надпись
 local function gate(x, baseY, color, text, textColor)
 	local model = Instance.new("Model")
@@ -2047,10 +2538,16 @@ local function checkpointPad(i, isFinish)
 		confetti.Parent = confettiSource
 	end
 
+	local zone = ZONES[i // CONFIG.ZoneLength + 1]
+	if not isFinish and i % CONFIG.ZoneLength == 0 and zone then
+		gate(px, cy, zone.Color, string.format("ЗОНА %d · %s", i // CONFIG.ZoneLength + 1, zone.Name), Color3.new(1, 1, 1))
+	end
+
+	-- высокий, чтобы двойной прыжок и рывок не перенесли игрока через чекпоинт
 	local trigger = newPart({
 		Name = "Trigger",
-		Size = Vector3.new(2, 24, W + 10),
-		CFrame = CFrame.new(px - len / 2 + 1.5, cy + 10, 0),
+		Size = Vector3.new(6, 70, W + 10),
+		CFrame = CFrame.new(px - len / 2 + 3.5, cy + 33, 0),
 		Transparency = 1,
 		CanCollide = false,
 		CanQuery = false,
@@ -2119,32 +2616,69 @@ end)
 
 -- ЭТАПЫ. Каждая строка: что стоит на этапе; в конце каждого этапа ставится чекпоинт,
 -- в конце последнего — финиш. Можно менять, добавлять и переставлять строки.
--- gaps(сколько столов, промежуток, длина стола), stairs(сколько, промежуток, подъём, длина),
+-- straight(длина), gaps(сколько столов, промежуток, длина стола), stairs(сколько, промежуток, подъём, длина),
+-- puddles(длина, рядов, без сплошных луж?), planks(длина, ширина доски), zigzag(сколько, длина, ширина, сдвиг),
+-- stones(рядов, промежуток, размер), maze(перегородок, ширина прохода), hurdles(длина, барьеров), hills(горок),
+-- bouncers(батутов, подъём), conveyor(сколько полос, скорость), ferry(платформ, размах, период),
 -- spinner(длина, скорость, сдвиг, крест?), sliders(длина, рядов, период), lasers(длина, рядов, период),
--- puddles(длина, рядов), planks(длина, ширина доски), straight(длина),
--- blinkers(сколько плиток, период, сколько секунд плитка стоит), crushers(длина, рядов, период), pendulums(длина, рядов, период),
--- conveyor(сколько полос, скорость), stones(рядов, промежуток, размер), zigzag(сколько, длина, ширина, сдвиг)
+-- crushers(длина, рядов, период), pendulums(длина, рядов, период), rollers(длина, период),
+-- blinkers(сколько плиток, период, сколько секунд плитка стоит)
 local STAGES = {
-	function() straight(20); gaps(3, 6, 12) end,                           -- 1  разминка
-	function() puddles(70, 6) end,                                         -- 2  лужи кофе
-	function() stones(6, 4, 8) end,                                        -- 3  поле из стопок бумаги
-	function() spinner(32, 110, 0) end,                                    -- 4  две вертушки
-	function() blinkers(5, 3.4, 2.1) end,                                  -- 5  мигающие плитки
-	function() stairs(4, 5, 3.5, 10) end,                                  -- 6  лестница из столов
-	function() sliders(60, 4, 2.4) end,                                    -- 7  ящики
-	function() conveyor(3, 11) end,                                        -- 8  конвейеры и шредеры
-	function() crushers(48, 3, 2.8) end,                                   -- 9  прессы
-	function() pendulums(48, 3, 3.0) end,                                  -- 10 качающиеся шары
-	function() planks(18, 6); lasers(52, 3, 2.4) end,                      -- 11 доски и лазеры
-	function() zigzag(4, 16, 9, 12) end,                                   -- 12 доски змейкой
-	function() spinner(34, 130, 0, true) end,                              -- 13 вертушки-кресты
-	function() blinkers(7, 3.0, 1.8) end,                                  -- 14 плиток больше
-	function() stones(8, 5, 6.5) end,                                      -- 15 стопки меньше и дальше
-	function() crushers(56, 4, 2.3) end,                                   -- 16 прессы чаще
-	function() zigzag(5, 14, 7, 14) end,                                   -- 17 змейка уже
-	function() conveyor(4, 15); sliders(44, 3, 2.0) end,                   -- 18 конвейеры и ящики
-	function() pendulums(44, 3, 2.4); blinkers(4, 2.8, 1.7) end,           -- 19 шары и плитки
-	function() spinner(34, 150, 0, true); lasers(36, 2, 2.0); crushers(32, 2, 2.0); gaps(2, 8, 8) end, -- 20 финиш
+	-- ЗОНА 1 · РЕСЕПШН: учимся ездить
+	function() straight(16); gaps(2, 4, 18) end,                    -- 1  первые прыжки
+	function() puddles(56, 4, true) end,                            -- 2  объехать лужи
+	function() maze(3, 16) end,                                     -- 3  стеклянный лабиринт
+	function() hurdles(54, 3) end,                                  -- 4  барьеры
+	function() stones(4, 3, 11) end,                                -- 5  большие стопки бумаги
+	function() hills(2) end,                                        -- 6  горки
+	function() sliders(48, 2, 4.5) end,                             -- 7  медленные ящики
+	function() bouncers(1, 10) end,                                 -- 8  первый батут
+	function() conveyor(2, 6) end,                                  -- 9  слабый конвейер
+	function() spinner(34, 60, 0) end,                              -- 10 медленные вертушки
+	-- ЗОНА 2 · ОПЕНСПЕЙС: знакомимся с ловушками
+	function() blinkers(4, 4.4, 3.0) end,                           -- 11 мигающие плитки
+	function() rollers(60, 5.5) end,                                -- 12 рулоны бумаги
+	function() stairs(4, 4, 3, 12) end,                             -- 13 лестница из столов
+	function() pendulums(44, 2, 3.8) end,                           -- 14 качающиеся шары
+	function() planks(22, 9); puddles(40, 3, true) end,             -- 15 доски и лужи
+	function() crushers(40, 2, 3.6) end,                            -- 16 прессы
+	function() ferry(3, 6, 5) end,                                  -- 17 ездящие платформы
+	function() zigzag(3, 16, 12, 10) end,                           -- 18 доски змейкой
+	function() lasers(44, 2, 3.4) end,                              -- 19 лазеры
+	function() hurdles(40, 2); spinner(34, 75, 0) end,              -- 20 барьеры и вертушки
+	-- ЗОНА 3 · СКЛАД: ловушки быстрее и по две
+	function() maze(3, 12); sliders(40, 2, 3.4) end,                -- 21
+	function() bouncers(2, 12) end,                                 -- 22
+	function() stones(6, 4, 8) end,                                 -- 23
+	function() conveyor(3, 10) end,                                 -- 24
+	function() rollers(70, 4.8) end,                                -- 25
+	function() crushers(48, 3, 3.0) end,                            -- 26
+	function() puddles(84, 5) end,                                  -- 27
+	function() blinkers(6, 3.6, 2.3) end,                           -- 28
+	function() pendulums(48, 3, 3.2) end,                           -- 29
+	function() hills(1); lasers(52, 3, 2.8); gaps(2, 6, 10) end,    -- 30
+	-- ЗОНА 4 · СЕРВЕРНАЯ: сложно
+	function() spinner(34, 110, 0, true) end,                       -- 31
+	function() ferry(4, 9, 4.6) end,                                -- 32
+	function() zigzag(4, 16, 9, 12) end,                            -- 33
+	function() lasers(60, 4, 2.6) end,                              -- 34
+	function() stairs(5, 5, 3.5, 9) end,                            -- 35
+	function() sliders(60, 4, 2.4) end,                             -- 36
+	function() maze(2, 10); crushers(44, 3, 2.5) end,               -- 37
+	function() blinkers(8, 3.1, 1.9) end,                           -- 38
+	function() conveyor(4, 14) end,                                 -- 39
+	function() rollers(70, 4.0); spinner(34, 120, 0, true) end,     -- 40
+	-- ЗОНА 5 · КРЫША: для мастеров
+	function() stones(8, 4.5, 7) end,                                 -- 41
+	function() bouncers(3, 14) end,                                 -- 42
+	function() pendulums(56, 4, 2.5) end,                           -- 43
+	function() planks(24, 5); hurdles(48, 4) end,                   -- 44
+	function() crushers(56, 4, 2.3) end,                            -- 45
+	function() ferry(5, 10, 4.2) end,                               -- 46
+	function() zigzag(5, 14, 8, 13) end,                            -- 47
+	function() conveyor(3, 15); sliders(48, 3, 2.0) end,            -- 48
+	function() lasers(52, 3, 2.2); blinkers(5, 2.8, 1.7) end,       -- 49
+	function() spinner(34, 150, 0, true); rollers(60, 3.6); crushers(32, 2, 2.0); gaps(3, 8, 8) end, -- 50 финиш
 }
 
 ----------------------------------------------------------------
@@ -2263,6 +2797,7 @@ for i, build in ipairs(STAGES) do
 end
 TOTAL_STAGES = #STAGES
 course:SetAttribute("TotalStages", TOTAL_STAGES)
+course:SetAttribute("ZoneLength", CONFIG.ZoneLength)
 
 -- всё появляется разом
 lobby.Parent = Workspace
@@ -2651,6 +3186,7 @@ local lobby = Workspace:WaitForChild("Lobby")
 local lobbySpawn = lobby:WaitForChild("LobbySpawn")
 
 local TOTAL = course:GetAttribute("TotalStages") or #checkpointsFolder:GetChildren()
+local ZONE_LENGTH = course:GetAttribute("ZoneLength") or 10
 
 local SETTINGS = {
 	FallDepth = 30,     -- насколько ниже чекпоинта надо упасть, чтобы вернуться на него
@@ -2945,6 +3481,19 @@ ICONS.gem = {
 	D(50, 54, 28, 28, 0.08, 45, { rgb(195, 248, 255), rgb(110, 200, 255) }),
 	D(50, 32, 30, 15, 0.3, 0, { rgb(240, 255, 255), rgb(190, 242, 255) }),
 	D(22, 29, 12, 6, 0.5, -25, P.white),
+}
+-- умения кресел
+ICONS.dash = {
+	J(60, 27, 24, 50, 0.2, 26, P.gold), J(40, 73, 24, 50, 0.2, 26, P.gold), J(50, 50, 56, 19, 0.3, -8, P.gold),
+	D(63, 24, 7, 28, 0.5, 26, P.white),
+}
+ICONS.shield = {
+	J(50, 36, 72, 50, 0.22, 0, P.blue), J(50, 58, 51, 51, 0.14, 45, P.blue),
+	D(50, 36, 48, 30, 0.22, 0, { rgb(190, 235, 255), rgb(130, 200, 255) }), D(50, 53, 34, 34, 0.14, 45, { rgb(150, 210, 255), rgb(130, 200, 255) }),
+}
+ICONS.jump2 = {
+	J(34, 36, 44, 18, 0.45, -45, P.green), J(66, 36, 44, 18, 0.45, 45, P.green),
+	J(34, 70, 44, 18, 0.45, -45, P.green), J(66, 70, 44, 18, 0.45, 45, P.green),
 }
 ICONS.plus = { J(50, 50, 80, 26, 0.35, 0, P.white), J(50, 50, 26, 80, 0.35, 0, P.white) }
 
@@ -3688,8 +4237,8 @@ end
 ----------------------------------------------------------------
 -- Магазин и «Мои кресла»: одно окно, во втором случае видны только купленные
 ----------------------------------------------------------------
-local shopWindow = makeWindow("Магазин", "cart", 900, 416, PALETTE.orange)
-local chairsWindow = makeWindow("Мои кресла", "chair", 900, 416, PALETTE.blue)
+local shopWindow = makeWindow("Магазин", "cart", 900, 462, PALETTE.orange)
+local chairsWindow = makeWindow("Мои кресла", "chair", 900, 462, PALETTE.blue)
 
 -- сколько монет у игрока: справа от заголовка
 local balanceLabels = {}
@@ -3718,11 +4267,28 @@ for _, cfg in ipairs(shopFolder:GetChildren()) do
 		Jump = cfg:GetAttribute("Jump") or 0,
 		Order = cfg:GetAttribute("Order") or 0,
 		Pass = cfg:GetAttribute("Pass") or "",
+		World = cfg:GetAttribute("World") or 1,
+		Coins = cfg:GetAttribute("Coins") or 1,
+		DoubleJump = cfg:GetAttribute("DoubleJump") == true,
+		Dash = cfg:GetAttribute("Dash") == true,
+		DashCooldown = cfg:GetAttribute("DashCooldown") or 4,
+		Shield = cfg:GetAttribute("Shield") or 0,
 	})
 end
 table.sort(chairDefs, function(a, b)
 	return a.Order < b.Order
 end)
+
+local chairById = {}
+local maxSpeed, maxCoins = 0, 0
+for _, def in ipairs(chairDefs) do
+	chairById[def.Id] = def
+	maxSpeed, maxCoins = math.max(maxSpeed, def.Speed), math.max(maxCoins, def.Coins)
+end
+-- кресло, на котором игрок едет сейчас
+local function myChair()
+	return chairById[player:GetAttribute("EquippedChair") or ""] or chairDefs[1]
+end
 
 local function ownedSet()
 	local set = {}
@@ -3746,7 +4312,7 @@ local TIERS = {
 local previews = {}
 local function chairPreview(parent, id, w)
 	local view = make("ViewportFrame", {
-		Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 0, 130), BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 1, -12), BackgroundTransparency = 1,
 		Ambient = rgb(190, 190, 200), LightColor = WHITE, LightDirection = Vector3.new(-1, -1.4, -0.8),
 	}, parent)
 	task.spawn(function()
@@ -3757,19 +4323,19 @@ local function chairPreview(parent, id, w)
 		local cam = make("Camera", { FieldOfView = 30 }, view)
 		view.CurrentCamera = cam
 		local cf, size = model:GetBoundingBox()
-		table.insert(previews, { cam = cam, center = cf.Position, distance = size.Magnitude * 1.5, window = w })
+		table.insert(previews, { cam = cam, center = cf.Position, distance = size.Magnitude * 1.42, window = w })
 	end)
 	return view
 end
 
-local function statBar(parent, y, name, value, maxValue, colors)
+local function statBar(parent, y, name, value, maxValue, colors, text)
 	label(parent, {
 		Position = UDim2.fromOffset(12, y), Size = UDim2.new(1, -24, 0, 15), TextSize = 15, TextColor3 = INK,
 		TextXAlignment = Enum.TextXAlignment.Left, Text = name,
 	}, 0)
 	label(parent, {
 		Position = UDim2.fromOffset(12, y), Size = UDim2.new(1, -24, 0, 15), TextSize = 19, Font = FONT_NUM, TextColor3 = INK,
-		TextXAlignment = Enum.TextXAlignment.Right, Text = tostring(value),
+		TextXAlignment = Enum.TextXAlignment.Right, Text = text or tostring(value),
 	}, 0)
 	local back = make("Frame", {
 		Position = UDim2.fromOffset(12, y + 17), Size = UDim2.new(1, -24, 0, 9), BackgroundColor3 = INK, BorderSizePixel = 0,
@@ -3782,22 +4348,65 @@ local function statBar(parent, y, name, value, maxValue, colors)
 	gradient(fill, colors)
 end
 
+-- Умения кресла рядом значков; у щита число ударов
+local PERKS = { -- значок, есть ли умение у кресла, что оно делает
+	{ "jump2", function(def) return def.DoubleJump end, "Двойной прыжок" },
+	{ "dash", function(def) return def.Dash end, "Рывок" },
+	{ "shield", function(def) return def.Shield > 0 end, "Щит от удара" },
+}
+local function perkRow(parent, def, y, size)
+	local list = {}
+	for _, perk in ipairs(PERKS) do
+		if perk[2](def) then
+			table.insert(list, perk[1])
+		end
+	end
+	for i, name in ipairs(list) do
+		local icon = drawIcon(parent, name, size, {
+			AnchorPoint = CENTER, Position = UDim2.new(0.5, (i - (#list + 1) / 2) * (size + 8), 0, y), ZIndex = 4,
+		})
+		if name == "shield" and def.Shield > 1 then
+			label(icon, {
+				AnchorPoint = CENTER, Position = UDim2.fromScale(0.85, 0.8), Size = UDim2.fromOffset(40, 24), Font = FONT_NUM,
+				TextSize = 22, TextColor3 = rgb(190, 255, 110), Text = "x" .. def.Shield, ZIndex = 6,
+			}, 3)
+		end
+	end
+	return #list
+end
+-- подпись внизу окна: какой значок что значит
+local function perkLegend(w)
+	for i, perk in ipairs(PERKS) do
+		local x = (i - 2) * 240
+		drawIcon(w.body, perk[1], 24, { AnchorPoint = CENTER, Position = UDim2.new(0.5, x - 84, 1, -2), ZIndex = 2 })
+		label(w.body, {
+			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, x - 66, 1, -2), Size = UDim2.fromOffset(180, 22), TextSize = 17,
+			TextColor3 = INK, TextXAlignment = Enum.TextXAlignment.Left, Text = perk[3],
+		}, 0)
+	end
+end
+
 local chairCards = {}
+local shopWorld = 1 -- кресла какого мира показывает магазин
 for _, w in ipairs({ shopWindow, chairsWindow }) do
-	local row = cardRow(w, 340)
+	local row = cardRow(w, 354)
+	perkLegend(w)
 	for index, def in ipairs(chairDefs) do
 		local c = card(row, def.Order, 132, CARD)
 		local top = make("Frame", {
-			Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 142), BackgroundColor3 = WHITE,
+			Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 136), BackgroundColor3 = WHITE,
 		}, c)
 		round(top, 14)
 		gradient(top, TIERS[index] or CARD)
 		chairPreview(top, def.Id, w)
 		label(c, {
-			Position = UDim2.fromOffset(4, 152), Size = UDim2.new(1, -8, 0, 44), TextSize = 19, TextWrapped = true, Text = def.Name,
+			Position = UDim2.fromOffset(4, 146), Size = UDim2.new(1, -8, 0, 42), TextSize = 19, TextWrapped = true, Text = def.Name,
 		}, 2.8)
-		statBar(c, 200, "Скорость", def.Speed, 36, PALETTE.green)
-		statBar(c, 234, "Прыжок", def.Jump, 66, PALETTE.blue)
+		statBar(c, 190, "Скорость", def.Speed, maxSpeed, PALETTE.green)
+		statBar(c, 222, "Монеты", def.Coins, maxCoins, PALETTE.gold, "x" .. def.Coins)
+		if perkRow(c, def, 272, 32) == 0 then
+			label(c, { Position = UDim2.fromOffset(4, 262), Size = UDim2.new(1, -8, 0, 20), TextSize = 15, TextColor3 = rgb(130, 135, 165), Text = "Без умений" }, 0)
+		end
 		local b = pillButton(c, {
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -24, 0, 46),
 		}, PALETTE.green, 20)
@@ -3814,7 +4423,36 @@ for _, w in ipairs({ shopWindow, chairsWindow }) do
 	end
 end
 
-local function updateShop()
+-- Вкладки миров слева от заголовка магазина
+local worldTabs = {}
+local updateShop
+for i, cfg in ipairs(sortedList("Worlds")) do
+	local hasChairs = false
+	for _, def in ipairs(chairDefs) do
+		hasChairs = hasChairs or def.World == i
+	end
+	local tab = pillButton(shopWindow.body.Parent, {
+		AnchorPoint = CENTER, Position = UDim2.new(0, 38 + (i - 1) * 46, 0, 4), Size = UDim2.fromOffset(41, 41), ZIndex = 4,
+	}, PALETTE.grey)
+	drawIcon(tab.button, cfg:GetAttribute("Icon") or "globe", 34, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3 })
+	if not hasChairs then
+		drawIcon(tab.button, "lock", 24, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.86, 0.86), ZIndex = 5 })
+	end
+	worldTabs[i] = tab
+	tab.button.Activated:Connect(function()
+		if hasChairs then
+			shopWorld = i
+			updateShop()
+		else
+			showToast("Кресла мира «" .. (cfg:GetAttribute("DisplayName") or "") .. "» появятся вместе с миром", "bad")
+		end
+	end)
+end
+
+function updateShop()
+	for i, tab in ipairs(worldTabs) do
+		setGradient(tab.gradient, i == shopWorld and PALETTE.gold or PALETTE.grey)
+	end
 	local owned = ownedSet()
 	local equipped = player:GetAttribute("EquippedChair")
 	local coins = player:GetAttribute("Coins") or 0
@@ -3826,7 +4464,11 @@ local function updateShop()
 		local b, id = c.button, c.def.Id
 		local isOwned = owned[id] == true
 		local robux = c.def.Pass ~= "" and robuxByKey[c.def.Pass] or nil
-		c.card.Visible = isOwned or (not c.onlyOwned and (c.def.Pass == "" or robux ~= nil))
+		if c.onlyOwned then
+			c.card.Visible = isOwned
+		else
+			c.card.Visible = c.def.World == shopWorld and (isOwned or c.def.Pass == "" or robux ~= nil)
+		end
 		c.coin.Visible = not isOwned and not robux
 		b.text.Font = isOwned and FONT or FONT_NUM
 		b.text.TextSize = isOwned and 20 or (c.def.Price >= 100000 and 21 or 25)
@@ -3893,7 +4535,7 @@ for i, item in ipairs(robuxItems) do
 		round(picture, 14)
 		if item.Chair ~= "" then
 			gradient(picture, TIERS[6])
-			chairPreview(picture, item.Chair, donateWindow).Size = UDim2.new(1, -12, 1, -12)
+			chairPreview(picture, item.Chair, donateWindow)
 		else
 			gradient(picture, { rgb(255, 250, 215), rgb(255, 225, 130) })
 			local icon = drawIcon(picture, "coin", 104, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.48) })
@@ -3904,7 +4546,7 @@ for i, item in ipairs(robuxItems) do
 		end
 		label(c, { Position = UDim2.fromOffset(168, 12), Size = UDim2.new(1, -178, 0, 30), TextSize = 25, Text = item.Name })
 		label(c, {
-			Position = UDim2.fromOffset(172, 46), Size = UDim2.new(1, -186, 0, 62), TextSize = 18, TextWrapped = true, TextColor3 = INK, Text = item.Text,
+			Position = UDim2.fromOffset(170, 42), Size = UDim2.new(1, -182, 0, 68), TextSize = 17, TextWrapped = true, TextColor3 = INK, Text = item.Text,
 		}, 0)
 		buyProps = { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -14), Size = UDim2.new(1, -186, 0, 50) }
 		textSize = 30
@@ -4244,7 +4886,8 @@ RunService.Heartbeat:Connect(function(dt)
 			pop(finishFlagScale)
 		end
 		shownStage = stage
-		progressText.Text = string.format("Этап %d из %d  ·  %d%%", stage, TOTAL, math.floor(pct * 100 + 0.5))
+		local zone = math.min(math.ceil(TOTAL / ZONE_LENGTH), stage // ZONE_LENGTH + 1)
+		progressText.Text = string.format("Зона %d  ·  Этап %d из %d", zone, stage, TOTAL)
 	end
 	checkpointUI.button.Visible = not inLobby
 	lobbyUI.button.Visible = not inLobby
@@ -4283,6 +4926,8 @@ end)
 ----------------------------------------------------------------
 local movers = {}
 local hazardActive = {} -- [деталь] = false, когда лазер выключен
+local bouncers = {}     -- батуты
+local MOVER_RANGE = 600 -- двигаем только то, что ближе к камере: трасса длинная, телефону так легче
 
 local function registerMover(p)
 	if not p:IsA("BasePart") then return end
@@ -4293,9 +4938,16 @@ local function registerMover(p)
 		p.AssemblyLinearVelocity = p:GetAttribute("Push") or Vector3.zero
 		return
 	end
+	if kind == "Bouncer" then
+		table.insert(bouncers, {
+			pos = p.Position, radius = p.Size.Y / 2, power = p:GetAttribute("Power") or 80, part = p, color = p.Color,
+		})
+		return
+	end
 	table.insert(movers, {
 		part = p,
 		base = p.CFrame,
+		x = p.Position.X,
 		kind = kind,
 		speed = p:GetAttribute("Speed") or 0,
 		phase = p:GetAttribute("Phase") or 0,
@@ -4330,9 +4982,24 @@ local BLINK_WARN = Color3.fromRGB(255, 90, 90)
 
 RunService.RenderStepped:Connect(function()
 	local now = Workspace:GetServerTimeNow()
+	local cameraX = camera.CFrame.Position.X
 	for _, m in ipairs(movers) do
 		local u = (now / m.period + m.phase) % 1 -- где мы в цикле, от 0 до 1
-		if m.kind == "Spinner" then
+		if math.abs(m.x - cameraX) > MOVER_RANGE then
+			continue
+		elseif m.kind == "Roller" then
+			-- рулон катится навстречу; в начале и в конце пути он полупрозрачный и не опасный
+			local active = u > 0.03 and u < 0.97
+			hazardActive[m.part] = active
+			m.part.Transparency = active and 0 or 0.7
+			local path = m.dist * u
+			m.part.CFrame = (m.base - Vector3.new(path, 0, 0)) * CFrame.Angles(path / 2.1, 0, 0)
+		elseif m.kind == "Ferry" then
+			-- скорость нужна, чтобы платформа везла игрока с собой
+			local w = 2 * math.pi / m.period
+			m.part.CFrame = m.base + Vector3.new(0, 0, m.amp * math.sin(2 * math.pi * u))
+			m.part.AssemblyLinearVelocity = Vector3.new(0, 0, m.amp * w * math.cos(2 * math.pi * u))
+		elseif m.kind == "Spinner" then
 			local angle = (m.speed * now + m.phase) % 360
 			m.part.CFrame = m.base * CFrame.Angles(0, math.rad(angle), 0)
 		elseif m.kind == "Slider" then
@@ -4370,7 +5037,11 @@ end)
 -- Падения и столкновения
 ----------------------------------------------------------------
 local hitbox = nil
+local floorOffset = 3 -- от центра персонажа до пола
 local respawning = false
+local shieldLeft = 0          -- сколько ударов ещё простит щит
+local invulnerableUntil = 0   -- после удара щит держит полторы секунды
+local onShieldHit = nil       -- что показать, когда щит сработал (задаётся в разделе УМЕНИЯ)
 local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Include
 overlap.FilterDescendantsInstances = { hazardsFolder }
@@ -4395,6 +5066,7 @@ local function respawn()
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
 	flash()
+	shieldLeft = myChair().Shield
 	task.delay(0.4, function()
 		respawning = false
 	end)
@@ -4416,10 +5088,18 @@ RunService.Heartbeat:Connect(function()
 	end
 
 	-- задел препятствие
-	if hitbox and hitbox.Parent then
+	if hitbox and hitbox.Parent and os.clock() > invulnerableUntil then
 		for _, p in ipairs(Workspace:GetPartsInPart(hitbox, overlap)) do
 			if hazardActive[p] ~= false then
-				respawn()
+				if shieldLeft > 0 then
+					shieldLeft -= 1
+					invulnerableUntil = os.clock() + 1.5
+					if onShieldHit then
+						onShieldHit()
+					end
+				else
+					respawn()
+				end
 				return
 			end
 		end
@@ -4433,7 +5113,7 @@ local function buildHitbox(char, hum, hrp)
 	if hitbox then
 		hitbox:Destroy()
 	end
-	local floorOffset = (hum.RigType == Enum.HumanoidRigType.R15) and (hum.HipHeight + hrp.Size.Y / 2) or 3
+	floorOffset = (hum.RigType == Enum.HumanoidRigType.R15) and (hum.HipHeight + hrp.Size.Y / 2) or 3
 	local bottom = -floorOffset + SETTINGS.HitboxBottom
 	local top = SETTINGS.HitboxTop
 	local hb = Instance.new("Part")
@@ -4491,6 +5171,297 @@ end
 player.CharacterAdded:Connect(setupCharacter)
 if player.Character then
 	task.spawn(setupCharacter, player.Character)
+end
+
+----------------------------------------------------------------
+-- УМЕНИЯ КРЕСЕЛ: двойной прыжок, рывок, щит. И батуты
+----------------------------------------------------------------
+do
+	local DASH_TIME, DASH_BOOST = 0.35, 2.3
+	local cluster_ = cluster("Abilities", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -8), UDim2.fromOffset(230, 104))
+	if touch then
+		-- на телефоне слева от кнопки прыжка
+		local small = math.min(camera.ViewportSize.X, camera.ViewportSize.Y) <= 500
+		cluster_.AnchorPoint = Vector2.new(1, 1)
+		cluster_.Position = UDim2.new(1, small and -104 or -184, 1, -14)
+	end
+	local dashUI = iconButton(cluster_, "dash", touch and "Рывок" or "Рывок [Q]", 60, 52, 72)
+	local shieldUI = iconButton(cluster_, "shield", "Щит", 170, 52, 72)
+	updateScales()
+	-- тёмный кружок с числом поверх значка: умение перезаряжается
+	local function cooldownCover(ui)
+		local cover = make("Frame", {
+			AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1.05, 1.05), BackgroundColor3 = INK,
+			BackgroundTransparency = 0.35, Visible = false, ZIndex = 7,
+		}, ui.icon)
+		round(cover)
+		return cover, label(cover, { Size = UDim2.fromScale(1, 1), Font = FONT_NUM, TextSize = 40, ZIndex = 8 }, 3.5)
+	end
+	local dashCover, dashText = cooldownCover(dashUI)
+	local shieldCover = cooldownCover(shieldUI)
+	local shieldCount = label(shieldUI.icon, {
+		AnchorPoint = CENTER, Position = UDim2.fromScale(0.88, 0.82), Size = UDim2.fromOffset(50, 34), Font = FONT_NUM, TextSize = 34,
+		TextColor3 = rgb(190, 255, 110), ZIndex = 6,
+	}, 4)
+
+	local function body()
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hum and hrp and hum.Health > 0 then
+			return hum, hrp, char
+		end
+		return nil
+	end
+	local jumpSound = Instance.new("Sound")
+	jumpSound.Name = "AbilitySound"
+	jumpSound.SoundId = "rbxasset://sounds/action_jump.mp3"
+	jumpSound.Volume = 0.6
+	jumpSound.Parent = SoundService
+	local function playSound(pitch)
+		jumpSound.PlaybackSpeed = pitch
+		jumpSound:Play()
+	end
+	-- светящееся кольцо расходится под креслом
+	local function ringEffect(hrp, color)
+		local ring = Instance.new("Part")
+		ring.Name = "AbilityRing"
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Anchored = true
+		ring.CanCollide = false
+		ring.CanTouch = false
+		ring.CanQuery = false
+		ring.CastShadow = false
+		ring.Material = Enum.Material.Neon
+		ring.Color = color
+		ring.Transparency = 0.2
+		ring.Size = Vector3.new(0.15, 3, 3)
+		ring.CFrame = CFrame.new(hrp.Position - Vector3.new(0, floorOffset - 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Parent = Workspace
+		tween(ring, { Size = Vector3.new(0.15, 11, 11), Transparency = 1 }, 0.4)
+		task.delay(0.45, function()
+			ring:Destroy()
+		end)
+	end
+
+	-- ДВОЙНОЙ ПРЫЖОК: новое нажатие прыжка в воздухе
+	local usedDoubleJump = false
+	local airSince = 0
+	local lastPush = 0 -- когда последний раз подбросило
+	local pushPower = 0
+	local function push(hum, hrp, power, state)
+		hum:ChangeState(state)
+		local v = hrp.AssemblyLinearVelocity
+		hrp.AssemblyLinearVelocity = Vector3.new(v.X, power, v.Z)
+		lastPush, pushPower = os.clock(), power
+	end
+	local function tryDoubleJump()
+		local hum, hrp = body()
+		if not hum or not myChair().DoubleJump or usedDoubleJump then return end
+		if hum.FloorMaterial ~= Enum.Material.Air or os.clock() - airSince < 0.12 then return end
+		usedDoubleJump = true
+		push(hum, hrp, hum.JumpPower, Enum.HumanoidStateType.Jumping)
+		ringEffect(hrp, rgb(150, 255, 170))
+		playSound(1.5)
+	end
+
+	-- РЫВОК
+	local dashUntil, dashReadyAt = 0, 0
+	local function tryDash()
+		local def = myChair()
+		local hum, hrp = body()
+		if not hum or not def.Dash or os.clock() < dashReadyAt then return end
+		dashUntil = os.clock() + DASH_TIME
+		dashReadyAt = os.clock() + def.DashCooldown
+		local dir = hum.MoveDirection.Magnitude > 0.1 and hum.MoveDirection or hrp.CFrame.LookVector
+		dir = Vector3.new(dir.X, 0, dir.Z).Unit
+		local speed = def.Speed * DASH_BOOST
+		hum.WalkSpeed = speed
+		hrp.AssemblyLinearVelocity = dir * speed + Vector3.new(0, math.max(hrp.AssemblyLinearVelocity.Y, 0), 0)
+		ringEffect(hrp, rgb(120, 230, 255))
+		playSound(0.75)
+		pop(dashUI.scale)
+		task.delay(DASH_TIME, function()
+			hum.WalkSpeed = myChair().Speed
+		end)
+	end
+	dashUI.button.Activated:Connect(tryDash)
+
+	UserInputService.InputBegan:Connect(function(input)
+		if UserInputService:GetFocusedTextBox() then return end -- игрок пишет в чат
+		if input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonX then
+			tryDash()
+		elseif input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
+			tryDoubleJump()
+		end
+	end)
+	if touch then
+		-- кнопку прыжка создаёт сам Roblox и иногда пересоздаёт, поэтому следим за её появлением
+		local playerGui = player:WaitForChild("PlayerGui")
+		local function watchButton(o)
+			if o.Name == "JumpButton" and o:IsA("GuiObject") then
+				o.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.Touch then
+						tryDoubleJump()
+					end
+				end)
+			end
+		end
+		playerGui.DescendantAdded:Connect(watchButton)
+		for _, o in ipairs(playerGui:GetDescendants()) do
+			watchButton(o)
+		end
+	end
+
+	-- ЩИТ
+	onShieldHit = function()
+		local _, hrp, char = body()
+		if not hrp then return end
+		ringEffect(hrp, rgb(110, 190, 255))
+		playSound(0.5)
+		pop(shieldUI.scale)
+		local bubble = Instance.new("ForceField")
+		bubble.Parent = char
+		task.delay(1.5, function()
+			bubble:Destroy()
+		end)
+	end
+
+	-- подсказка, когда игрок впервые сел на кресло с новым умением
+	local hinted = {}
+	local function onEquip()
+		local def = myChair()
+		shieldLeft = def.Shield
+		local hints = {
+			{ def.DoubleJump, "Двойной прыжок: нажми прыжок ещё раз в воздухе" },
+			{ def.Dash, touch and "Рывок: жми на молнию" or "Рывок: клавиша Q" },
+			{ def.Shield > 0, "Щит простит удар и зарядится на чекпоинте" },
+		}
+		task.spawn(function()
+			for i, hint in ipairs(hints) do
+				if hint[1] and not hinted[i] then
+					hinted[i] = true
+					task.wait(2.4)
+					showToast(hint[2], "good")
+				end
+			end
+		end)
+	end
+	player:GetAttributeChangedSignal("EquippedChair"):Connect(onEquip)
+	player:GetAttributeChangedSignal("Stage"):Connect(function()
+		shieldLeft = myChair().Shield
+	end)
+	onEquip()
+
+	local baseFov = camera.FieldOfView
+	RunService.Heartbeat:Connect(function(dt)
+		local now = os.clock()
+		local def = myChair()
+		-- кнопки умений
+		dashUI.button.Visible = def.Dash
+		shieldUI.button.Visible = def.Shield > 0
+		dashUI.button.Position = UDim2.fromOffset(def.Shield > 0 and 60 or 115, 52)
+		local wait = dashReadyAt - now
+		dashCover.Visible = wait > 0
+		if wait > 0 then
+			dashText.Text = tostring(math.ceil(wait))
+		end
+		shieldCover.Visible = shieldLeft <= 0
+		shieldCount.Text = shieldLeft > 0 and "x" .. shieldLeft or ""
+
+		local hum, hrp = body()
+		if not hum then return end
+		if hum.FloorMaterial ~= Enum.Material.Air then
+			airSince = now
+			if now - lastPush > 0.2 then
+				usedDoubleJump = false
+			end
+		end
+		local v = hrp.AssemblyLinearVelocity
+		-- первые доли секунды не даём «прилипнуть» к полу
+		if now - lastPush < 0.08 and v.Y < pushPower * 0.8 then
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, pushPower, v.Z)
+		end
+		-- батуты
+		local pos = hrp.Position
+		if now - lastPush > 0.35 and v.Y < 8 then
+			for _, b in ipairs(bouncers) do
+				local dx, dz = pos.X - b.pos.X, pos.Z - b.pos.Z
+				if dx * dx + dz * dz < b.radius * b.radius and math.abs(pos.Y - floorOffset - b.pos.Y) < 1.4 then
+					push(hum, hrp, b.power, Enum.HumanoidStateType.Freefall)
+					usedDoubleJump = false
+					ringEffect(hrp, b.color)
+					playSound(1.15)
+					break
+				end
+			end
+		end
+		-- чем быстрее кресло, тем шире обзор: скорость чувствуется
+		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+		local target = baseFov + math.clamp((speed - 18) / 20, 0, 1) * 9 + (now < dashUntil and 9 or 0)
+		camera.FieldOfView += (target - camera.FieldOfView) * math.min(1, dt * 7)
+	end)
+end
+
+----------------------------------------------------------------
+-- Звёздочки на орбите у «Кометы»: летают вокруг кресла у всех игроков и на витрине
+----------------------------------------------------------------
+do
+	local orbits = {}
+	local function watchChair(model)
+		for _, part in ipairs(model:GetDescendants()) do
+			if part:IsA("BasePart") and part:GetAttribute("OrbitRadius") then
+				local weld = part:FindFirstChildOfClass("Weld")
+				local r, a = part:GetAttribute("OrbitRadius"), math.rad(part:GetAttribute("OrbitAngle") or 0)
+				local offset = CFrame.new(math.cos(a) * r, 0, math.sin(a) * r)
+				local start = weld and weld.C0 or part.CFrame
+				table.insert(orbits, { part = part, weld = weld, center = start * offset:Inverse(), offset = offset, a = a })
+			end
+		end
+	end
+	local function watchCharacter(char)
+		local chair = char:FindFirstChild("Chair")
+		if chair then
+			watchChair(chair)
+		end
+		char.ChildAdded:Connect(function(child)
+			if child.Name == "Chair" then
+				task.wait(0.1) -- детали кресла приходят с сервера следом за моделью
+				watchChair(child)
+			end
+		end)
+	end
+	local function watch(p)
+		p.CharacterAdded:Connect(watchCharacter)
+		if p.Character then
+			watchCharacter(p.Character)
+		end
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, p in ipairs(Players:GetPlayers()) do
+		watch(p)
+	end
+	for _, child in ipairs(lobby:GetChildren()) do
+		if string.sub(child.Name, 1, 8) == "Display_" then
+			watchChair(child)
+		end
+	end
+	RunService.RenderStepped:Connect(function()
+		local t = os.clock()
+		for i = #orbits, 1, -1 do
+			local o = orbits[i]
+			if not o.part.Parent or not o.part:IsDescendantOf(Workspace) then
+				table.remove(orbits, i)
+			else
+				local cf = o.center * CFrame.Angles(0, t * 2.2, 0) * o.offset * CFrame.new(0, math.sin(t * 3 + o.a) * 0.35, 0)
+				if o.weld then
+					o.weld.C0 = cf
+				else
+					o.part.CFrame = cf
+				end
+			end
+		end
+	end)
 end
 
 ----------------------------------------------------------------

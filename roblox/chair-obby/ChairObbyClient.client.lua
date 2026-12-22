@@ -35,6 +35,7 @@ local lobby = Workspace:WaitForChild("Lobby")
 local lobbySpawn = lobby:WaitForChild("LobbySpawn")
 
 local TOTAL = course:GetAttribute("TotalStages") or #checkpointsFolder:GetChildren()
+local ZONE_LENGTH = course:GetAttribute("ZoneLength") or 10
 
 local SETTINGS = {
 	FallDepth = 30,     -- насколько ниже чекпоинта надо упасть, чтобы вернуться на него
@@ -329,6 +330,19 @@ ICONS.gem = {
 	D(50, 54, 28, 28, 0.08, 45, { rgb(195, 248, 255), rgb(110, 200, 255) }),
 	D(50, 32, 30, 15, 0.3, 0, { rgb(240, 255, 255), rgb(190, 242, 255) }),
 	D(22, 29, 12, 6, 0.5, -25, P.white),
+}
+-- умения кресел
+ICONS.dash = {
+	J(60, 27, 24, 50, 0.2, 26, P.gold), J(40, 73, 24, 50, 0.2, 26, P.gold), J(50, 50, 56, 19, 0.3, -8, P.gold),
+	D(63, 24, 7, 28, 0.5, 26, P.white),
+}
+ICONS.shield = {
+	J(50, 36, 72, 50, 0.22, 0, P.blue), J(50, 58, 51, 51, 0.14, 45, P.blue),
+	D(50, 36, 48, 30, 0.22, 0, { rgb(190, 235, 255), rgb(130, 200, 255) }), D(50, 53, 34, 34, 0.14, 45, { rgb(150, 210, 255), rgb(130, 200, 255) }),
+}
+ICONS.jump2 = {
+	J(34, 36, 44, 18, 0.45, -45, P.green), J(66, 36, 44, 18, 0.45, 45, P.green),
+	J(34, 70, 44, 18, 0.45, -45, P.green), J(66, 70, 44, 18, 0.45, 45, P.green),
 }
 ICONS.plus = { J(50, 50, 80, 26, 0.35, 0, P.white), J(50, 50, 26, 80, 0.35, 0, P.white) }
 
@@ -1072,8 +1086,8 @@ end
 ----------------------------------------------------------------
 -- Магазин и «Мои кресла»: одно окно, во втором случае видны только купленные
 ----------------------------------------------------------------
-local shopWindow = makeWindow("Магазин", "cart", 900, 416, PALETTE.orange)
-local chairsWindow = makeWindow("Мои кресла", "chair", 900, 416, PALETTE.blue)
+local shopWindow = makeWindow("Магазин", "cart", 900, 462, PALETTE.orange)
+local chairsWindow = makeWindow("Мои кресла", "chair", 900, 462, PALETTE.blue)
 
 -- сколько монет у игрока: справа от заголовка
 local balanceLabels = {}
@@ -1102,11 +1116,28 @@ for _, cfg in ipairs(shopFolder:GetChildren()) do
 		Jump = cfg:GetAttribute("Jump") or 0,
 		Order = cfg:GetAttribute("Order") or 0,
 		Pass = cfg:GetAttribute("Pass") or "",
+		World = cfg:GetAttribute("World") or 1,
+		Coins = cfg:GetAttribute("Coins") or 1,
+		DoubleJump = cfg:GetAttribute("DoubleJump") == true,
+		Dash = cfg:GetAttribute("Dash") == true,
+		DashCooldown = cfg:GetAttribute("DashCooldown") or 4,
+		Shield = cfg:GetAttribute("Shield") or 0,
 	})
 end
 table.sort(chairDefs, function(a, b)
 	return a.Order < b.Order
 end)
+
+local chairById = {}
+local maxSpeed, maxCoins = 0, 0
+for _, def in ipairs(chairDefs) do
+	chairById[def.Id] = def
+	maxSpeed, maxCoins = math.max(maxSpeed, def.Speed), math.max(maxCoins, def.Coins)
+end
+-- кресло, на котором игрок едет сейчас
+local function myChair()
+	return chairById[player:GetAttribute("EquippedChair") or ""] or chairDefs[1]
+end
 
 local function ownedSet()
 	local set = {}
@@ -1130,7 +1161,7 @@ local TIERS = {
 local previews = {}
 local function chairPreview(parent, id, w)
 	local view = make("ViewportFrame", {
-		Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 0, 130), BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 1, -12), BackgroundTransparency = 1,
 		Ambient = rgb(190, 190, 200), LightColor = WHITE, LightDirection = Vector3.new(-1, -1.4, -0.8),
 	}, parent)
 	task.spawn(function()
@@ -1141,19 +1172,19 @@ local function chairPreview(parent, id, w)
 		local cam = make("Camera", { FieldOfView = 30 }, view)
 		view.CurrentCamera = cam
 		local cf, size = model:GetBoundingBox()
-		table.insert(previews, { cam = cam, center = cf.Position, distance = size.Magnitude * 1.5, window = w })
+		table.insert(previews, { cam = cam, center = cf.Position, distance = size.Magnitude * 1.42, window = w })
 	end)
 	return view
 end
 
-local function statBar(parent, y, name, value, maxValue, colors)
+local function statBar(parent, y, name, value, maxValue, colors, text)
 	label(parent, {
 		Position = UDim2.fromOffset(12, y), Size = UDim2.new(1, -24, 0, 15), TextSize = 15, TextColor3 = INK,
 		TextXAlignment = Enum.TextXAlignment.Left, Text = name,
 	}, 0)
 	label(parent, {
 		Position = UDim2.fromOffset(12, y), Size = UDim2.new(1, -24, 0, 15), TextSize = 19, Font = FONT_NUM, TextColor3 = INK,
-		TextXAlignment = Enum.TextXAlignment.Right, Text = tostring(value),
+		TextXAlignment = Enum.TextXAlignment.Right, Text = text or tostring(value),
 	}, 0)
 	local back = make("Frame", {
 		Position = UDim2.fromOffset(12, y + 17), Size = UDim2.new(1, -24, 0, 9), BackgroundColor3 = INK, BorderSizePixel = 0,
@@ -1166,22 +1197,65 @@ local function statBar(parent, y, name, value, maxValue, colors)
 	gradient(fill, colors)
 end
 
+-- Умения кресла рядом значков; у щита число ударов
+local PERKS = { -- значок, есть ли умение у кресла, что оно делает
+	{ "jump2", function(def) return def.DoubleJump end, "Двойной прыжок" },
+	{ "dash", function(def) return def.Dash end, "Рывок" },
+	{ "shield", function(def) return def.Shield > 0 end, "Щит от удара" },
+}
+local function perkRow(parent, def, y, size)
+	local list = {}
+	for _, perk in ipairs(PERKS) do
+		if perk[2](def) then
+			table.insert(list, perk[1])
+		end
+	end
+	for i, name in ipairs(list) do
+		local icon = drawIcon(parent, name, size, {
+			AnchorPoint = CENTER, Position = UDim2.new(0.5, (i - (#list + 1) / 2) * (size + 8), 0, y), ZIndex = 4,
+		})
+		if name == "shield" and def.Shield > 1 then
+			label(icon, {
+				AnchorPoint = CENTER, Position = UDim2.fromScale(0.85, 0.8), Size = UDim2.fromOffset(40, 24), Font = FONT_NUM,
+				TextSize = 22, TextColor3 = rgb(190, 255, 110), Text = "x" .. def.Shield, ZIndex = 6,
+			}, 3)
+		end
+	end
+	return #list
+end
+-- подпись внизу окна: какой значок что значит
+local function perkLegend(w)
+	for i, perk in ipairs(PERKS) do
+		local x = (i - 2) * 240
+		drawIcon(w.body, perk[1], 24, { AnchorPoint = CENTER, Position = UDim2.new(0.5, x - 84, 1, -2), ZIndex = 2 })
+		label(w.body, {
+			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, x - 66, 1, -2), Size = UDim2.fromOffset(180, 22), TextSize = 17,
+			TextColor3 = INK, TextXAlignment = Enum.TextXAlignment.Left, Text = perk[3],
+		}, 0)
+	end
+end
+
 local chairCards = {}
+local shopWorld = 1 -- кресла какого мира показывает магазин
 for _, w in ipairs({ shopWindow, chairsWindow }) do
-	local row = cardRow(w, 340)
+	local row = cardRow(w, 354)
+	perkLegend(w)
 	for index, def in ipairs(chairDefs) do
 		local c = card(row, def.Order, 132, CARD)
 		local top = make("Frame", {
-			Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 142), BackgroundColor3 = WHITE,
+			Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 136), BackgroundColor3 = WHITE,
 		}, c)
 		round(top, 14)
 		gradient(top, TIERS[index] or CARD)
 		chairPreview(top, def.Id, w)
 		label(c, {
-			Position = UDim2.fromOffset(4, 152), Size = UDim2.new(1, -8, 0, 44), TextSize = 19, TextWrapped = true, Text = def.Name,
+			Position = UDim2.fromOffset(4, 146), Size = UDim2.new(1, -8, 0, 42), TextSize = 19, TextWrapped = true, Text = def.Name,
 		}, 2.8)
-		statBar(c, 200, "Скорость", def.Speed, 36, PALETTE.green)
-		statBar(c, 234, "Прыжок", def.Jump, 66, PALETTE.blue)
+		statBar(c, 190, "Скорость", def.Speed, maxSpeed, PALETTE.green)
+		statBar(c, 222, "Монеты", def.Coins, maxCoins, PALETTE.gold, "x" .. def.Coins)
+		if perkRow(c, def, 272, 32) == 0 then
+			label(c, { Position = UDim2.fromOffset(4, 262), Size = UDim2.new(1, -8, 0, 20), TextSize = 15, TextColor3 = rgb(130, 135, 165), Text = "Без умений" }, 0)
+		end
 		local b = pillButton(c, {
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -24, 0, 46),
 		}, PALETTE.green, 20)
@@ -1198,7 +1272,36 @@ for _, w in ipairs({ shopWindow, chairsWindow }) do
 	end
 end
 
-local function updateShop()
+-- Вкладки миров слева от заголовка магазина
+local worldTabs = {}
+local updateShop
+for i, cfg in ipairs(sortedList("Worlds")) do
+	local hasChairs = false
+	for _, def in ipairs(chairDefs) do
+		hasChairs = hasChairs or def.World == i
+	end
+	local tab = pillButton(shopWindow.body.Parent, {
+		AnchorPoint = CENTER, Position = UDim2.new(0, 38 + (i - 1) * 46, 0, 4), Size = UDim2.fromOffset(41, 41), ZIndex = 4,
+	}, PALETTE.grey)
+	drawIcon(tab.button, cfg:GetAttribute("Icon") or "globe", 34, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3 })
+	if not hasChairs then
+		drawIcon(tab.button, "lock", 24, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.86, 0.86), ZIndex = 5 })
+	end
+	worldTabs[i] = tab
+	tab.button.Activated:Connect(function()
+		if hasChairs then
+			shopWorld = i
+			updateShop()
+		else
+			showToast("Кресла мира «" .. (cfg:GetAttribute("DisplayName") or "") .. "» появятся вместе с миром", "bad")
+		end
+	end)
+end
+
+function updateShop()
+	for i, tab in ipairs(worldTabs) do
+		setGradient(tab.gradient, i == shopWorld and PALETTE.gold or PALETTE.grey)
+	end
 	local owned = ownedSet()
 	local equipped = player:GetAttribute("EquippedChair")
 	local coins = player:GetAttribute("Coins") or 0
@@ -1210,7 +1313,11 @@ local function updateShop()
 		local b, id = c.button, c.def.Id
 		local isOwned = owned[id] == true
 		local robux = c.def.Pass ~= "" and robuxByKey[c.def.Pass] or nil
-		c.card.Visible = isOwned or (not c.onlyOwned and (c.def.Pass == "" or robux ~= nil))
+		if c.onlyOwned then
+			c.card.Visible = isOwned
+		else
+			c.card.Visible = c.def.World == shopWorld and (isOwned or c.def.Pass == "" or robux ~= nil)
+		end
 		c.coin.Visible = not isOwned and not robux
 		b.text.Font = isOwned and FONT or FONT_NUM
 		b.text.TextSize = isOwned and 20 or (c.def.Price >= 100000 and 21 or 25)
@@ -1277,7 +1384,7 @@ for i, item in ipairs(robuxItems) do
 		round(picture, 14)
 		if item.Chair ~= "" then
 			gradient(picture, TIERS[6])
-			chairPreview(picture, item.Chair, donateWindow).Size = UDim2.new(1, -12, 1, -12)
+			chairPreview(picture, item.Chair, donateWindow)
 		else
 			gradient(picture, { rgb(255, 250, 215), rgb(255, 225, 130) })
 			local icon = drawIcon(picture, "coin", 104, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.48) })
@@ -1288,7 +1395,7 @@ for i, item in ipairs(robuxItems) do
 		end
 		label(c, { Position = UDim2.fromOffset(168, 12), Size = UDim2.new(1, -178, 0, 30), TextSize = 25, Text = item.Name })
 		label(c, {
-			Position = UDim2.fromOffset(172, 46), Size = UDim2.new(1, -186, 0, 62), TextSize = 18, TextWrapped = true, TextColor3 = INK, Text = item.Text,
+			Position = UDim2.fromOffset(170, 42), Size = UDim2.new(1, -182, 0, 68), TextSize = 17, TextWrapped = true, TextColor3 = INK, Text = item.Text,
 		}, 0)
 		buyProps = { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -14), Size = UDim2.new(1, -186, 0, 50) }
 		textSize = 30
@@ -1628,7 +1735,8 @@ RunService.Heartbeat:Connect(function(dt)
 			pop(finishFlagScale)
 		end
 		shownStage = stage
-		progressText.Text = string.format("Этап %d из %d  ·  %d%%", stage, TOTAL, math.floor(pct * 100 + 0.5))
+		local zone = math.min(math.ceil(TOTAL / ZONE_LENGTH), stage // ZONE_LENGTH + 1)
+		progressText.Text = string.format("Зона %d  ·  Этап %d из %d", zone, stage, TOTAL)
 	end
 	checkpointUI.button.Visible = not inLobby
 	lobbyUI.button.Visible = not inLobby
@@ -1667,6 +1775,8 @@ end)
 ----------------------------------------------------------------
 local movers = {}
 local hazardActive = {} -- [деталь] = false, когда лазер выключен
+local bouncers = {}     -- батуты
+local MOVER_RANGE = 600 -- двигаем только то, что ближе к камере: трасса длинная, телефону так легче
 
 local function registerMover(p)
 	if not p:IsA("BasePart") then return end
@@ -1677,9 +1787,16 @@ local function registerMover(p)
 		p.AssemblyLinearVelocity = p:GetAttribute("Push") or Vector3.zero
 		return
 	end
+	if kind == "Bouncer" then
+		table.insert(bouncers, {
+			pos = p.Position, radius = p.Size.Y / 2, power = p:GetAttribute("Power") or 80, part = p, color = p.Color,
+		})
+		return
+	end
 	table.insert(movers, {
 		part = p,
 		base = p.CFrame,
+		x = p.Position.X,
 		kind = kind,
 		speed = p:GetAttribute("Speed") or 0,
 		phase = p:GetAttribute("Phase") or 0,
@@ -1714,9 +1831,24 @@ local BLINK_WARN = Color3.fromRGB(255, 90, 90)
 
 RunService.RenderStepped:Connect(function()
 	local now = Workspace:GetServerTimeNow()
+	local cameraX = camera.CFrame.Position.X
 	for _, m in ipairs(movers) do
 		local u = (now / m.period + m.phase) % 1 -- где мы в цикле, от 0 до 1
-		if m.kind == "Spinner" then
+		if math.abs(m.x - cameraX) > MOVER_RANGE then
+			continue
+		elseif m.kind == "Roller" then
+			-- рулон катится навстречу; в начале и в конце пути он полупрозрачный и не опасный
+			local active = u > 0.03 and u < 0.97
+			hazardActive[m.part] = active
+			m.part.Transparency = active and 0 or 0.7
+			local path = m.dist * u
+			m.part.CFrame = (m.base - Vector3.new(path, 0, 0)) * CFrame.Angles(path / 2.1, 0, 0)
+		elseif m.kind == "Ferry" then
+			-- скорость нужна, чтобы платформа везла игрока с собой
+			local w = 2 * math.pi / m.period
+			m.part.CFrame = m.base + Vector3.new(0, 0, m.amp * math.sin(2 * math.pi * u))
+			m.part.AssemblyLinearVelocity = Vector3.new(0, 0, m.amp * w * math.cos(2 * math.pi * u))
+		elseif m.kind == "Spinner" then
 			local angle = (m.speed * now + m.phase) % 360
 			m.part.CFrame = m.base * CFrame.Angles(0, math.rad(angle), 0)
 		elseif m.kind == "Slider" then
@@ -1754,7 +1886,11 @@ end)
 -- Падения и столкновения
 ----------------------------------------------------------------
 local hitbox = nil
+local floorOffset = 3 -- от центра персонажа до пола
 local respawning = false
+local shieldLeft = 0          -- сколько ударов ещё простит щит
+local invulnerableUntil = 0   -- после удара щит держит полторы секунды
+local onShieldHit = nil       -- что показать, когда щит сработал (задаётся в разделе УМЕНИЯ)
 local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Include
 overlap.FilterDescendantsInstances = { hazardsFolder }
@@ -1779,6 +1915,7 @@ local function respawn()
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
 	flash()
+	shieldLeft = myChair().Shield
 	task.delay(0.4, function()
 		respawning = false
 	end)
@@ -1800,10 +1937,18 @@ RunService.Heartbeat:Connect(function()
 	end
 
 	-- задел препятствие
-	if hitbox and hitbox.Parent then
+	if hitbox and hitbox.Parent and os.clock() > invulnerableUntil then
 		for _, p in ipairs(Workspace:GetPartsInPart(hitbox, overlap)) do
 			if hazardActive[p] ~= false then
-				respawn()
+				if shieldLeft > 0 then
+					shieldLeft -= 1
+					invulnerableUntil = os.clock() + 1.5
+					if onShieldHit then
+						onShieldHit()
+					end
+				else
+					respawn()
+				end
 				return
 			end
 		end
@@ -1817,7 +1962,7 @@ local function buildHitbox(char, hum, hrp)
 	if hitbox then
 		hitbox:Destroy()
 	end
-	local floorOffset = (hum.RigType == Enum.HumanoidRigType.R15) and (hum.HipHeight + hrp.Size.Y / 2) or 3
+	floorOffset = (hum.RigType == Enum.HumanoidRigType.R15) and (hum.HipHeight + hrp.Size.Y / 2) or 3
 	local bottom = -floorOffset + SETTINGS.HitboxBottom
 	local top = SETTINGS.HitboxTop
 	local hb = Instance.new("Part")
@@ -1875,6 +2020,297 @@ end
 player.CharacterAdded:Connect(setupCharacter)
 if player.Character then
 	task.spawn(setupCharacter, player.Character)
+end
+
+----------------------------------------------------------------
+-- УМЕНИЯ КРЕСЕЛ: двойной прыжок, рывок, щит. И батуты
+----------------------------------------------------------------
+do
+	local DASH_TIME, DASH_BOOST = 0.35, 2.3
+	local cluster_ = cluster("Abilities", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -8), UDim2.fromOffset(230, 104))
+	if touch then
+		-- на телефоне слева от кнопки прыжка
+		local small = math.min(camera.ViewportSize.X, camera.ViewportSize.Y) <= 500
+		cluster_.AnchorPoint = Vector2.new(1, 1)
+		cluster_.Position = UDim2.new(1, small and -104 or -184, 1, -14)
+	end
+	local dashUI = iconButton(cluster_, "dash", touch and "Рывок" or "Рывок [Q]", 60, 52, 72)
+	local shieldUI = iconButton(cluster_, "shield", "Щит", 170, 52, 72)
+	updateScales()
+	-- тёмный кружок с числом поверх значка: умение перезаряжается
+	local function cooldownCover(ui)
+		local cover = make("Frame", {
+			AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1.05, 1.05), BackgroundColor3 = INK,
+			BackgroundTransparency = 0.35, Visible = false, ZIndex = 7,
+		}, ui.icon)
+		round(cover)
+		return cover, label(cover, { Size = UDim2.fromScale(1, 1), Font = FONT_NUM, TextSize = 40, ZIndex = 8 }, 3.5)
+	end
+	local dashCover, dashText = cooldownCover(dashUI)
+	local shieldCover = cooldownCover(shieldUI)
+	local shieldCount = label(shieldUI.icon, {
+		AnchorPoint = CENTER, Position = UDim2.fromScale(0.88, 0.82), Size = UDim2.fromOffset(50, 34), Font = FONT_NUM, TextSize = 34,
+		TextColor3 = rgb(190, 255, 110), ZIndex = 6,
+	}, 4)
+
+	local function body()
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hum and hrp and hum.Health > 0 then
+			return hum, hrp, char
+		end
+		return nil
+	end
+	local jumpSound = Instance.new("Sound")
+	jumpSound.Name = "AbilitySound"
+	jumpSound.SoundId = "rbxasset://sounds/action_jump.mp3"
+	jumpSound.Volume = 0.6
+	jumpSound.Parent = SoundService
+	local function playSound(pitch)
+		jumpSound.PlaybackSpeed = pitch
+		jumpSound:Play()
+	end
+	-- светящееся кольцо расходится под креслом
+	local function ringEffect(hrp, color)
+		local ring = Instance.new("Part")
+		ring.Name = "AbilityRing"
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Anchored = true
+		ring.CanCollide = false
+		ring.CanTouch = false
+		ring.CanQuery = false
+		ring.CastShadow = false
+		ring.Material = Enum.Material.Neon
+		ring.Color = color
+		ring.Transparency = 0.2
+		ring.Size = Vector3.new(0.15, 3, 3)
+		ring.CFrame = CFrame.new(hrp.Position - Vector3.new(0, floorOffset - 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Parent = Workspace
+		tween(ring, { Size = Vector3.new(0.15, 11, 11), Transparency = 1 }, 0.4)
+		task.delay(0.45, function()
+			ring:Destroy()
+		end)
+	end
+
+	-- ДВОЙНОЙ ПРЫЖОК: новое нажатие прыжка в воздухе
+	local usedDoubleJump = false
+	local airSince = 0
+	local lastPush = 0 -- когда последний раз подбросило
+	local pushPower = 0
+	local function push(hum, hrp, power, state)
+		hum:ChangeState(state)
+		local v = hrp.AssemblyLinearVelocity
+		hrp.AssemblyLinearVelocity = Vector3.new(v.X, power, v.Z)
+		lastPush, pushPower = os.clock(), power
+	end
+	local function tryDoubleJump()
+		local hum, hrp = body()
+		if not hum or not myChair().DoubleJump or usedDoubleJump then return end
+		if hum.FloorMaterial ~= Enum.Material.Air or os.clock() - airSince < 0.12 then return end
+		usedDoubleJump = true
+		push(hum, hrp, hum.JumpPower, Enum.HumanoidStateType.Jumping)
+		ringEffect(hrp, rgb(150, 255, 170))
+		playSound(1.5)
+	end
+
+	-- РЫВОК
+	local dashUntil, dashReadyAt = 0, 0
+	local function tryDash()
+		local def = myChair()
+		local hum, hrp = body()
+		if not hum or not def.Dash or os.clock() < dashReadyAt then return end
+		dashUntil = os.clock() + DASH_TIME
+		dashReadyAt = os.clock() + def.DashCooldown
+		local dir = hum.MoveDirection.Magnitude > 0.1 and hum.MoveDirection or hrp.CFrame.LookVector
+		dir = Vector3.new(dir.X, 0, dir.Z).Unit
+		local speed = def.Speed * DASH_BOOST
+		hum.WalkSpeed = speed
+		hrp.AssemblyLinearVelocity = dir * speed + Vector3.new(0, math.max(hrp.AssemblyLinearVelocity.Y, 0), 0)
+		ringEffect(hrp, rgb(120, 230, 255))
+		playSound(0.75)
+		pop(dashUI.scale)
+		task.delay(DASH_TIME, function()
+			hum.WalkSpeed = myChair().Speed
+		end)
+	end
+	dashUI.button.Activated:Connect(tryDash)
+
+	UserInputService.InputBegan:Connect(function(input)
+		if UserInputService:GetFocusedTextBox() then return end -- игрок пишет в чат
+		if input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonX then
+			tryDash()
+		elseif input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
+			tryDoubleJump()
+		end
+	end)
+	if touch then
+		-- кнопку прыжка создаёт сам Roblox и иногда пересоздаёт, поэтому следим за её появлением
+		local playerGui = player:WaitForChild("PlayerGui")
+		local function watchButton(o)
+			if o.Name == "JumpButton" and o:IsA("GuiObject") then
+				o.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.Touch then
+						tryDoubleJump()
+					end
+				end)
+			end
+		end
+		playerGui.DescendantAdded:Connect(watchButton)
+		for _, o in ipairs(playerGui:GetDescendants()) do
+			watchButton(o)
+		end
+	end
+
+	-- ЩИТ
+	onShieldHit = function()
+		local _, hrp, char = body()
+		if not hrp then return end
+		ringEffect(hrp, rgb(110, 190, 255))
+		playSound(0.5)
+		pop(shieldUI.scale)
+		local bubble = Instance.new("ForceField")
+		bubble.Parent = char
+		task.delay(1.5, function()
+			bubble:Destroy()
+		end)
+	end
+
+	-- подсказка, когда игрок впервые сел на кресло с новым умением
+	local hinted = {}
+	local function onEquip()
+		local def = myChair()
+		shieldLeft = def.Shield
+		local hints = {
+			{ def.DoubleJump, "Двойной прыжок: нажми прыжок ещё раз в воздухе" },
+			{ def.Dash, touch and "Рывок: жми на молнию" or "Рывок: клавиша Q" },
+			{ def.Shield > 0, "Щит простит удар и зарядится на чекпоинте" },
+		}
+		task.spawn(function()
+			for i, hint in ipairs(hints) do
+				if hint[1] and not hinted[i] then
+					hinted[i] = true
+					task.wait(2.4)
+					showToast(hint[2], "good")
+				end
+			end
+		end)
+	end
+	player:GetAttributeChangedSignal("EquippedChair"):Connect(onEquip)
+	player:GetAttributeChangedSignal("Stage"):Connect(function()
+		shieldLeft = myChair().Shield
+	end)
+	onEquip()
+
+	local baseFov = camera.FieldOfView
+	RunService.Heartbeat:Connect(function(dt)
+		local now = os.clock()
+		local def = myChair()
+		-- кнопки умений
+		dashUI.button.Visible = def.Dash
+		shieldUI.button.Visible = def.Shield > 0
+		dashUI.button.Position = UDim2.fromOffset(def.Shield > 0 and 60 or 115, 52)
+		local wait = dashReadyAt - now
+		dashCover.Visible = wait > 0
+		if wait > 0 then
+			dashText.Text = tostring(math.ceil(wait))
+		end
+		shieldCover.Visible = shieldLeft <= 0
+		shieldCount.Text = shieldLeft > 0 and "x" .. shieldLeft or ""
+
+		local hum, hrp = body()
+		if not hum then return end
+		if hum.FloorMaterial ~= Enum.Material.Air then
+			airSince = now
+			if now - lastPush > 0.2 then
+				usedDoubleJump = false
+			end
+		end
+		local v = hrp.AssemblyLinearVelocity
+		-- первые доли секунды не даём «прилипнуть» к полу
+		if now - lastPush < 0.08 and v.Y < pushPower * 0.8 then
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, pushPower, v.Z)
+		end
+		-- батуты
+		local pos = hrp.Position
+		if now - lastPush > 0.35 and v.Y < 8 then
+			for _, b in ipairs(bouncers) do
+				local dx, dz = pos.X - b.pos.X, pos.Z - b.pos.Z
+				if dx * dx + dz * dz < b.radius * b.radius and math.abs(pos.Y - floorOffset - b.pos.Y) < 1.4 then
+					push(hum, hrp, b.power, Enum.HumanoidStateType.Freefall)
+					usedDoubleJump = false
+					ringEffect(hrp, b.color)
+					playSound(1.15)
+					break
+				end
+			end
+		end
+		-- чем быстрее кресло, тем шире обзор: скорость чувствуется
+		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+		local target = baseFov + math.clamp((speed - 18) / 20, 0, 1) * 9 + (now < dashUntil and 9 or 0)
+		camera.FieldOfView += (target - camera.FieldOfView) * math.min(1, dt * 7)
+	end)
+end
+
+----------------------------------------------------------------
+-- Звёздочки на орбите у «Кометы»: летают вокруг кресла у всех игроков и на витрине
+----------------------------------------------------------------
+do
+	local orbits = {}
+	local function watchChair(model)
+		for _, part in ipairs(model:GetDescendants()) do
+			if part:IsA("BasePart") and part:GetAttribute("OrbitRadius") then
+				local weld = part:FindFirstChildOfClass("Weld")
+				local r, a = part:GetAttribute("OrbitRadius"), math.rad(part:GetAttribute("OrbitAngle") or 0)
+				local offset = CFrame.new(math.cos(a) * r, 0, math.sin(a) * r)
+				local start = weld and weld.C0 or part.CFrame
+				table.insert(orbits, { part = part, weld = weld, center = start * offset:Inverse(), offset = offset, a = a })
+			end
+		end
+	end
+	local function watchCharacter(char)
+		local chair = char:FindFirstChild("Chair")
+		if chair then
+			watchChair(chair)
+		end
+		char.ChildAdded:Connect(function(child)
+			if child.Name == "Chair" then
+				task.wait(0.1) -- детали кресла приходят с сервера следом за моделью
+				watchChair(child)
+			end
+		end)
+	end
+	local function watch(p)
+		p.CharacterAdded:Connect(watchCharacter)
+		if p.Character then
+			watchCharacter(p.Character)
+		end
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, p in ipairs(Players:GetPlayers()) do
+		watch(p)
+	end
+	for _, child in ipairs(lobby:GetChildren()) do
+		if string.sub(child.Name, 1, 8) == "Display_" then
+			watchChair(child)
+		end
+	end
+	RunService.RenderStepped:Connect(function()
+		local t = os.clock()
+		for i = #orbits, 1, -1 do
+			local o = orbits[i]
+			if not o.part.Parent or not o.part:IsDescendantOf(Workspace) then
+				table.remove(orbits, i)
+			else
+				local cf = o.center * CFrame.Angles(0, t * 2.2, 0) * o.offset * CFrame.new(0, math.sin(t * 3 + o.a) * 0.35, 0)
+				if o.weld then
+					o.weld.C0 = cf
+				else
+					o.part.CFrame = cf
+				end
+			end
+		end
+	end)
 end
 
 ----------------------------------------------------------------
