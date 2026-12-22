@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
 local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Workspace = game:GetService("Workspace")
 
 if not game:IsLoaded() then
@@ -23,6 +24,7 @@ local openShopRemote = remotes:WaitForChild("OpenShop")
 local rewardRemote = remotes:WaitForChild("ClaimReward")
 local skipRemote = remotes:WaitForChild("SkipStage")
 local enterWorldRemote = remotes:WaitForChild("EnterWorld")
+local testBuyRemote = remotes:WaitForChild("TestBuy")
 local shopFolder = ReplicatedStorage:WaitForChild("ChairShop")
 local course = Workspace:WaitForChild("Course")
 local hazardsFolder = course:WaitForChild("Hazards")
@@ -320,6 +322,44 @@ local ICONS = {
 	},
 }
 
+-- значки для окна «Донат»
+ICONS.gem = {
+	S(50, 50, 56, 56, 0.1, 45, { rgb(130, 235, 255), rgb(50, 130, 245) }),
+	S(50, 32, 84, 24, 0.35, 0, { rgb(190, 250, 255), rgb(95, 205, 255) }),
+	D(50, 54, 28, 28, 0.08, 45, { rgb(195, 248, 255), rgb(110, 200, 255) }),
+	D(50, 32, 30, 15, 0.3, 0, { rgb(240, 255, 255), rgb(190, 242, 255) }),
+	D(22, 29, 12, 6, 0.5, -25, P.white),
+}
+ICONS.plus = { J(50, 50, 80, 26, 0.35, 0, P.white), J(50, 50, 26, 80, 0.35, 0, P.white) }
+
+-- монетка поменьше в любом месте значка
+local COIN_DARK = { rgb(225, 135, 20), rgb(235, 150, 30) }
+local function smallCoin(list, x, y, size)
+	table.insert(list, S(x, y, size, size, 0.5, 0, P.gold))
+	table.insert(list, D(x, y, size * 0.62, size * 0.62, 0.5, 0, COIN_DARK))
+	table.insert(list, D(x, y, size * 0.46, size * 0.46, 0.5, 0, { rgb(255, 225, 100), rgb(255, 200, 60) }))
+end
+ICONS.coins1 = {}
+smallCoin(ICONS.coins1, 32, 64, 46)
+smallCoin(ICONS.coins1, 70, 66, 46)
+smallCoin(ICONS.coins1, 51, 36, 50)
+ICONS.coins2 = {
+	S(50, 24, 40, 16, 0.4, 0, P.wood), S(50, 62, 80, 66, 0.45, 0, P.wood), S(50, 33, 46, 10, 0.5, 0, P.gold),
+}
+smallCoin(ICONS.coins2, 50, 63, 42)
+smallCoin(ICONS.coins2, 86, 84, 26)
+ICONS.coins3 = {}
+smallCoin(ICONS.coins3, 30, 36, 34)
+smallCoin(ICONS.coins3, 70, 36, 34)
+smallCoin(ICONS.coins3, 50, 28, 38)
+for _, piece in ipairs({
+	S(50, 66, 92, 50, 0.14, 0, P.wood), S(50, 50, 96, 16, 0.4, 0, P.gold),
+	S(22, 72, 10, 38, 0.2, 0, P.gold), S(78, 72, 10, 38, 0.2, 0, P.gold),
+	S(50, 62, 20, 24, 0.3, 0, P.gold), D(50, 63, 7, 11, 0.4, 0, INK2),
+}) do
+	table.insert(ICONS.coins3, piece)
+end
+
 -- клетчатый флаг финиша: клетки проще расставить циклом
 do
 	local flag = { S(20, 52, 10, 94, 0.5, 0, P.wood), S(60, 34, 72, 52, 0.08, 0, P.white) }
@@ -572,7 +612,7 @@ local dailyNumber = label(dailyUI.icon, {
 ----------------------------------------------------------------
 -- Слева: магазин, кресла, миры, музыка; на трассе ещё чекпоинт и лобби
 ----------------------------------------------------------------
-local leftCluster = cluster("Left", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, -10), UDim2.fromOffset(222, 320))
+local leftCluster = cluster("Left", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, -28), UDim2.fromOffset(222, 320))
 local shopUI = iconButton(leftCluster, "cart", "Магазин", 54, 50)
 local chairsUI = iconButton(leftCluster, "chair", "Кресла", 166, 50)
 local worldsUI = iconButton(leftCluster, "globe", "Миры", 54, 160)
@@ -595,7 +635,7 @@ end
 ----------------------------------------------------------------
 -- Внизу слева кубки и монеты, внизу справа секундомер и рекорд
 ----------------------------------------------------------------
-local statsCluster = cluster("Stats", Vector2.new(0, 1), UDim2.new(0, 14, 1, -12), UDim2.fromOffset(300, 124))
+local statsCluster = cluster("Stats", Vector2.new(0, 1), UDim2.new(0, 14, 1, -12), UDim2.fromOffset(300, 156))
 -- мягкая тень под числом, тает вправо
 local function softShade(parent, props, from, to)
 	local f = make("Frame", { BackgroundColor3 = INK, BorderSizePixel = 0 }, nil)
@@ -622,6 +662,46 @@ local function statRow(iconName, y, colors)
 end
 local cupRow, cupsValue, cupsScale = statRow("trophy", 0, { rgb(255, 225, 120), rgb(255, 165, 45) })
 local coinRow, coinsValue, coinsScale = statRow("coin", 62, { rgb(255, 250, 150), rgb(255, 215, 60) })
+
+-- «+» рядом с монетами открывает окно «Донат»
+local plusButton = make("TextButton", {
+	AnchorPoint = CENTER, Position = UDim2.fromOffset(226, 29), Size = UDim2.fromOffset(34, 34), BackgroundColor3 = WHITE,
+	AutoButtonColor = false, Text = "", ZIndex = 4,
+}, coinRow)
+round(plusButton)
+outline(plusButton, 3.5, INK, true)
+gradient(plusButton, PALETTE.green)
+drawIcon(plusButton, "plus", 18, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5) })
+
+-- Ближайшая цель: сколько накоплено на следующее кресло
+local goalButton = make("TextButton", {
+	Position = UDim2.fromOffset(30, 127), Size = UDim2.fromOffset(212, 26), BackgroundColor3 = WHITE,
+	AutoButtonColor = false, Text = "", Visible = false,
+}, statsCluster)
+round(goalButton)
+outline(goalButton, 3.5, INK, true)
+gradient(goalButton, PALETTE.dark)
+local goalTrack = make("Frame", {
+	Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 1, -6), BackgroundTransparency = 1,
+}, goalButton)
+local goalFill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, goalTrack)
+round(goalFill)
+make("UISizeConstraint", { MinSize = Vector2.new(20, 0) }, goalFill)
+gradient(goalFill, PALETTE.orange)
+drawIcon(goalButton, "chair", 40, { AnchorPoint = CENTER, Position = UDim2.new(0, 0, 0.5, -2), ZIndex = 3 })
+local goalText = label(goalButton, {
+	Position = UDim2.fromOffset(20, 0), Size = UDim2.new(1, -24, 1, 0), Font = FONT_NUM, TextSize = 21, ZIndex = 3,
+}, 3)
+
+-- Справа посередине: предложения за Robux
+local offersCluster = cluster("Offers", Vector2.new(1, 0.5), UDim2.new(1, -12, 0.5, -20), UDim2.fromOffset(110, 214))
+local x2UI = iconButton(offersCluster, "coin", "Монеты", 55, 52, 72)
+local donateUI = iconButton(offersCluster, "gem", "Донат", 55, 162, 72)
+local X2_TEXT = "x2"
+label(x2UI.icon, {
+	AnchorPoint = CENTER, Position = UDim2.fromScale(0.78, 0.74), Size = UDim2.fromOffset(60, 36), Rotation = -8,
+	Font = FONT_NUM, TextSize = 38, TextColor3 = rgb(190, 255, 110), Text = X2_TEXT, ZIndex = 6,
+}, 4)
 
 local touch = UserInputService.TouchEnabled
 local timerCluster = cluster("Timer", Vector2.new(1, 1), UDim2.new(1, -16, 1, -12), UDim2.fromOffset(300, 84))
@@ -682,7 +762,7 @@ local updateCups = counter(cupsValue, cupsScale, cupRow, "Wins", rgb(255, 205, 9
 ----------------------------------------------------------------
 -- Сообщения: выезжают слева над кубками; финиш — большая плашка с конфетти
 ----------------------------------------------------------------
-local toastCluster = cluster("Toast", Vector2.new(0, 1), UDim2.new(0, 14, 1, -12), UDim2.fromOffset(320, 192))
+local toastCluster = cluster("Toast", Vector2.new(0, 1), UDim2.new(0, 14, 1, -12), UDim2.fromOffset(320, 222))
 toastCluster.ZIndex = 15 -- видно и поверх открытого окна
 local toast = make("Frame", {
 	Size = UDim2.new(1, 0, 0, 54), Position = UDim2.fromOffset(-460, 0), BackgroundColor3 = WHITE, Visible = false,
@@ -954,10 +1034,46 @@ local function clockText(seconds)
 end
 
 ----------------------------------------------------------------
+-- Товары за Robux: список приходит с сервера (таблица ROBUX_SHOP)
+----------------------------------------------------------------
+local robuxItems = {}
+local robuxByKey = {}
+for _, cfg in ipairs(sortedList("RobuxShop")) do
+	local item = {
+		Key = cfg:GetAttribute("Key"), Kind = cfg:GetAttribute("Kind"), Id = cfg:GetAttribute("Id") or 0,
+		Price = cfg:GetAttribute("Price") or 0, Name = cfg:GetAttribute("DisplayName") or "", Text = cfg:GetAttribute("Text") or "",
+		Coins = cfg:GetAttribute("Coins") or 0, Skips = cfg:GetAttribute("Skips") or 0, Chair = cfg:GetAttribute("Chair") or "",
+		Test = cfg:GetAttribute("Test") == true, -- в Студии, пока нет ID: выдаётся бесплатно для проверки
+	}
+	if item.Id > 0 or item.Test then -- товар без ID в настоящей игре не показываем
+		table.insert(robuxItems, item)
+		robuxByKey[item.Key] = item
+	end
+end
+
+local function buyRobux(item)
+	if not item then return end
+	if item.Test then
+		testBuyRemote:FireServer(item.Key)
+	elseif item.Kind == "pass" then
+		MarketplaceService:PromptGamePassPurchase(player, item.Id)
+	else
+		MarketplaceService:PromptProductPurchase(player, item.Id)
+	end
+end
+local function ownsPass(key)
+	if key == "x2coins" then
+		return player:GetAttribute("HasX2") == true
+	end
+	local item = robuxByKey[key]
+	return item ~= nil and string.find("," .. (player:GetAttribute("OwnedChairs") or "") .. ",", "," .. item.Chair .. ",", 1, true) ~= nil
+end
+
+----------------------------------------------------------------
 -- Магазин и «Мои кресла»: одно окно, во втором случае видны только купленные
 ----------------------------------------------------------------
-local shopWindow = makeWindow("Магазин", "cart", 872, 416, PALETTE.orange)
-local chairsWindow = makeWindow("Мои кресла", "chair", 872, 416, PALETTE.blue)
+local shopWindow = makeWindow("Магазин", "cart", 900, 416, PALETTE.orange)
+local chairsWindow = makeWindow("Мои кресла", "chair", 900, 416, PALETTE.blue)
 
 -- сколько монет у игрока: справа от заголовка
 local balanceLabels = {}
@@ -985,6 +1101,7 @@ for _, cfg in ipairs(shopFolder:GetChildren()) do
 		Speed = cfg:GetAttribute("Speed") or 0,
 		Jump = cfg:GetAttribute("Jump") or 0,
 		Order = cfg:GetAttribute("Order") or 0,
+		Pass = cfg:GetAttribute("Pass") or "",
 	})
 end
 table.sort(chairDefs, function(a, b)
@@ -1006,6 +1123,7 @@ local TIERS = {
 	{ rgb(255, 180, 180), rgb(240, 95, 110) },
 	{ rgb(175, 250, 255), rgb(60, 205, 240) },
 	{ rgb(255, 245, 165), rgb(255, 195, 55) },
+	{ rgb(225, 170, 255), rgb(130, 75, 225) },
 }
 
 -- Настоящее кресло в карточке: копия с витрины лобби, камера покачивается перед ним
@@ -1052,7 +1170,7 @@ local chairCards = {}
 for _, w in ipairs({ shopWindow, chairsWindow }) do
 	local row = cardRow(w, 340)
 	for index, def in ipairs(chairDefs) do
-		local c = card(row, def.Order, 154, CARD)
+		local c = card(row, def.Order, 132, CARD)
 		local top = make("Frame", {
 			Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 142), BackgroundColor3 = WHITE,
 		}, c)
@@ -1067,9 +1185,14 @@ for _, w in ipairs({ shopWindow, chairsWindow }) do
 		local b = pillButton(c, {
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -24, 0, 46),
 		}, PALETTE.green, 20)
-		local coin = drawIcon(b.button, "coin", 26, { AnchorPoint = CENTER, Position = UDim2.new(0, 22, 0.5, 0), ZIndex = 3 })
+		local coin = drawIcon(b.button, "coin", 26, { AnchorPoint = CENTER, Position = UDim2.new(0, 17, 0.5, 0), ZIndex = 3 })
 		b.button.Activated:Connect(function()
-			chairRemote:FireServer(ownedSet()[def.Id] and "equip" or "buy", def.Id)
+			local isOwned = ownedSet()[def.Id]
+			if def.Pass ~= "" and not isOwned then
+				buyRobux(robuxByKey[def.Pass])
+			else
+				chairRemote:FireServer(isOwned and "equip" or "buy", def.Id)
+			end
 		end)
 		table.insert(chairCards, { def = def, card = c, button = b, coin = coin, onlyOwned = w == chairsWindow })
 	end
@@ -1086,17 +1209,21 @@ local function updateShop()
 	for _, c in ipairs(chairCards) do
 		local b, id = c.button, c.def.Id
 		local isOwned = owned[id] == true
-		c.card.Visible = isOwned or not c.onlyOwned
-		c.coin.Visible = not isOwned
+		local robux = c.def.Pass ~= "" and robuxByKey[c.def.Pass] or nil
+		c.card.Visible = isOwned or (not c.onlyOwned and (c.def.Pass == "" or robux ~= nil))
+		c.coin.Visible = not isOwned and not robux
 		b.text.Font = isOwned and FONT or FONT_NUM
-		b.text.TextSize = isOwned and 20 or 28
-		b.text.Position = UDim2.fromOffset(isOwned and 0 or 16, 0)
+		b.text.TextSize = isOwned and 20 or (c.def.Price >= 100000 and 21 or 25)
+		b.text.Position = UDim2.fromOffset((isOwned or robux) and 0 or 13, 0)
 		if id == equipped then
 			b.text.Text = "Выбрано"
 			setGradient(b.gradient, PALETTE.gold)
 		elseif isOwned then
 			b.text.Text = "Выбрать"
 			setGradient(b.gradient, PALETTE.blue)
+		elseif robux then
+			b.text.Text = "R$ " .. fmt(robux.Price)
+			setGradient(b.gradient, PALETTE.purple)
 		else
 			local affordable = coins >= c.def.Price
 			b.text.Text = fmt(c.def.Price)
@@ -1105,10 +1232,24 @@ local function updateShop()
 		end
 	end
 	setBadge(shopUI, canBuySomething)
+
+	-- цель: самое дешёвое из ещё не купленных
+	local goal = nil
+	for _, def in ipairs(chairDefs) do
+		if not owned[def.Id] and def.Pass == "" and (goal == nil or def.Price < goal.Price) then
+			goal = def
+		end
+	end
+	goalButton.Visible = goal ~= nil
+	if goal then
+		tween(goalFill, { Size = UDim2.fromScale(math.clamp(coins / goal.Price, 0, 1), 1) }, 0.6)
+		goalText.Font = coins >= goal.Price and FONT or FONT_NUM
+		goalText.Text = coins >= goal.Price and "Купи кресло!" or (fmt(coins) .. " / " .. fmt(goal.Price))
+	end
 end
 
 RunService.RenderStepped:Connect(function()
-	if openedWindow ~= shopWindow and openedWindow ~= chairsWindow then return end
+	if not openedWindow then return end
 	local a = 0.35 + math.sin(os.clock() * 0.9) * 0.9 -- покачивается, но всегда видно лицевую сторону
 	for _, p in ipairs(previews) do
 		if p.window == openedWindow then
@@ -1117,6 +1258,114 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 end)
+
+----------------------------------------------------------------
+-- Окно «Донат»: сверху то, что покупается навсегда, снизу монеты и пропуски
+----------------------------------------------------------------
+local donateWindow = makeWindow("Донат", "gem", 900, 486, PALETTE.purple)
+local donateCards = {}
+local passRow = cardRow(donateWindow, 176)
+local productRow = cardRow(donateWindow, 196)
+productRow.Position = UDim2.fromOffset(0, 190)
+
+for i, item in ipairs(robuxItems) do
+	local isPass = item.Kind == "pass"
+	local c, grad = card(isPass and passRow or productRow, i, isPass and 414 or 156, isPass and CARD_GOLD or CARD)
+	local buyProps, textSize
+	if isPass then
+		local picture = make("Frame", { Position = UDim2.fromOffset(10, 10), Size = UDim2.new(0, 150, 1, -20), BackgroundColor3 = WHITE }, c)
+		round(picture, 14)
+		if item.Chair ~= "" then
+			gradient(picture, TIERS[6])
+			chairPreview(picture, item.Chair, donateWindow).Size = UDim2.new(1, -12, 1, -12)
+		else
+			gradient(picture, { rgb(255, 250, 215), rgb(255, 225, 130) })
+			local icon = drawIcon(picture, "coin", 104, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.48) })
+			label(icon, {
+				AnchorPoint = CENTER, Position = UDim2.fromScale(0.78, 0.78), Size = UDim2.fromOffset(80, 50), Rotation = -8,
+				Font = FONT_NUM, TextSize = 58, TextColor3 = rgb(190, 255, 110), Text = X2_TEXT, ZIndex = 6,
+			}, 5)
+		end
+		label(c, { Position = UDim2.fromOffset(168, 12), Size = UDim2.new(1, -178, 0, 30), TextSize = 25, Text = item.Name })
+		label(c, {
+			Position = UDim2.fromOffset(172, 46), Size = UDim2.new(1, -186, 0, 62), TextSize = 18, TextWrapped = true, TextColor3 = INK, Text = item.Text,
+		}, 0)
+		buyProps = { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -14), Size = UDim2.new(1, -186, 0, 50) }
+		textSize = 30
+	else
+		local icon = drawIcon(c, item.Coins > 0 and item.Key or "skip", 78, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 54) })
+		if item.Skips > 0 then
+			label(icon, {
+				AnchorPoint = CENTER, Position = UDim2.fromScale(0.95, 0.85), Size = UDim2.fromOffset(60, 36),
+				Font = FONT_NUM, TextSize = 36, TextColor3 = rgb(190, 255, 110), Text = "x" .. item.Skips, ZIndex = 6,
+			}, 4)
+		end
+		label(c, {
+			Position = UDim2.fromOffset(4, 98), Size = UDim2.new(1, -8, 0, 32), Font = item.Coins > 0 and FONT_NUM or FONT, TextSize = item.Coins > 0 and 31 or 21,
+			Text = item.Coins > 0 and fmt(item.Coins) or item.Name,
+		})
+		buyProps = { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -24, 0, 46) }
+		textSize = 27
+	end
+	local b = pillButton(c, buyProps, PALETTE.green, textSize)
+	b.button.Activated:Connect(function()
+		if not (isPass and ownsPass(item.Key)) then
+			buyRobux(item)
+		end
+	end)
+	-- честная метка выгоды: насколько больше дают за тот же Robux, чем в самом маленьком наборе
+	local ribbon = make("Frame", {
+		AnchorPoint = CENTER, Position = UDim2.new(1, -24, 0, 12), Size = UDim2.fromOffset(74, 30), Rotation = 8, BackgroundColor3 = WHITE,
+		Visible = false, ZIndex = 5,
+	}, c)
+	round(ribbon)
+	outline(ribbon, 3, INK, true)
+	gradient(ribbon, PALETTE.red)
+	local ribbonText = label(ribbon, { Size = UDim2.fromScale(1, 1), Font = FONT_NUM, TextSize = 22, ZIndex = 2 }, 2.5)
+	donateCards[i] = { item = item, button = b, gradient = grad, ribbon = ribbon, ribbonText = ribbonText }
+end
+label(donateWindow.body, {
+	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 10), Size = UDim2.new(1, 0, 0, 22), TextSize = 16, TextColor3 = INK,
+	Text = "Режим проверки в Студии: покупки бесплатные, пока у товаров нет ID", Visible = robuxItems[1] ~= nil and robuxItems[1].Test,
+}, 0)
+
+local function updateDonate()
+	local base = {} -- сколько монет (или пропусков) дают за 1 Robux в самом маленьком наборе
+	for _, c in ipairs(donateCards) do
+		local item = c.item
+		local owned = item.Kind == "pass" and ownsPass(item.Key)
+		c.button.text.Font = owned and FONT or FONT_NUM
+		c.button.text.Text = owned and "Куплено" or ("R$ " .. fmt(item.Price))
+		setGradient(c.button.gradient, owned and PALETTE.gold or PALETTE.green)
+		if item.Kind == "product" and item.Price > 0 then
+			local kind = item.Coins > 0 and "coins" or "skips"
+			local perRobux = (item.Coins > 0 and item.Coins or item.Skips) / item.Price
+			base[kind] = base[kind] or perRobux
+			local bonus = math.floor((perRobux / base[kind] - 1) * 100 + 0.5)
+			c.ribbon.Visible = bonus >= 10
+			c.ribbonText.Text = "+" .. bonus .. "%"
+		end
+	end
+	x2UI.button.Visible = robuxByKey.x2coins ~= nil and not ownsPass("x2coins")
+	donateUI.button.Visible = #robuxItems > 0
+	plusButton.Visible = #robuxItems > 0
+end
+
+-- настоящие цены спрашиваем у Roblox: у разных стран они могут отличаться
+for _, item in ipairs(robuxItems) do
+	if item.Id > 0 then
+		task.spawn(function()
+			local ok, info = pcall(function()
+				return MarketplaceService:GetProductInfoAsync(item.Id, item.Kind == "pass" and Enum.InfoType.GamePass or Enum.InfoType.Product)
+			end)
+			if ok and type(info) == "table" and type(info.PriceInRobux) == "number" then
+				item.Price = info.PriceInRobux
+				updateDonate()
+				updateShop()
+			end
+		end)
+	end
+end
 
 ----------------------------------------------------------------
 -- Ежедневная награда
@@ -1309,6 +1558,7 @@ giftWindow.update = updateGifts
 for _, link in ipairs({
 	{ shopUI, shopWindow }, { chairsUI, chairsWindow }, { worldsUI, worldsWindow },
 	{ dailyUI, dailyWindow }, { giftUI, giftWindow }, { settingsUI, settingsWindow },
+	{ donateUI, donateWindow }, { x2UI, donateWindow },
 }) do
 	link[1].button.Activated:Connect(function()
 		toggleWindow(link[2])
@@ -1320,16 +1570,41 @@ end)
 lobbyUI.button.Activated:Connect(function()
 	goLobbyRemote:FireServer()
 end)
+plusButton.Activated:Connect(function()
+	openWindow(donateWindow)
+end)
+goalButton.Activated:Connect(function()
+	openWindow(shopWindow)
+end)
+
+-- Пропуск: первое нажатие спрашивает, второе тратит. Если пропусков нет, предлагаем купить
+local skipAskedAt = -10
 skipUI.button.Activated:Connect(function()
-	skipRemote:FireServer()
+	if (player:GetAttribute("Skips") or 0) > 0 then
+		if os.clock() - skipAskedAt < 4 then
+			skipAskedAt = -10
+			skipRemote:FireServer()
+		else
+			skipAskedAt = os.clock()
+			showToast("Нажми ещё раз, чтобы пропустить этап", "good")
+		end
+	elseif robuxByKey.skip1 and not robuxByKey.skip1.Test and currentStage() < TOTAL - 1 then
+		buyRobux(robuxByKey.skip1)
+	elseif robuxByKey.skip1 then
+		openWindow(donateWindow)
+	else
+		showToast("Пропусков нет. Ищи их в подарках!", "bad")
+	end
 end)
 
 player.AttributeChanged:Connect(function()
 	updateShop()
+	updateDonate()
 	updateDaily()
 	updateGifts()
 end)
 updateShop()
+updateDonate()
 updateDaily()
 updateGifts()
 
@@ -1358,7 +1633,8 @@ RunService.Heartbeat:Connect(function(dt)
 	checkpointUI.button.Visible = not inLobby
 	lobbyUI.button.Visible = not inLobby
 	skipUI.button.Visible = not inLobby
-	skipCount.Text = tostring(player:GetAttribute("Skips") or 0)
+	local skips = player:GetAttribute("Skips") or 0
+	skipCount.Text = (skips == 0 and robuxByKey.skip1) and "+" or tostring(skips)
 
 	-- секундомер виден только на трассе
 	local started = player:GetAttribute("RunStart")
