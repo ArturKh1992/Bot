@@ -87,15 +87,15 @@ local GIFTS = {
 -- Пока ID = 0: в Студии товар выдаётся бесплатно для проверки, а в настоящей игре он скрыт.
 ----------------------------------------------------------------
 local ROBUX_SHOP: { any } = {
-	{ Key = "x2coins", Kind = "pass", Id = 0, Price = 199, Name = "Coins ×2",
+	{ Key = "x2coins", Kind = "pass", Id = 2129827820, Price = 199, Name = "Coins ×2",
 		Text = "Double coins for stages and finishes, forever" },
-	{ Key = "comet", Kind = "pass", Id = 0, Price = 349, Name = "Comet Chair", Chair = "comet",
+	{ Key = "comet", Kind = "pass", Id = 2132299709, Price = 349, Name = "Comet Chair", Chair = "comet",
 		Text = "" }, -- описание составляется само из умений кресла
-	{ Key = "skip1", Kind = "product", Id = 0, Price = 15, Name = "1 skip", Skips = 1 },
-	{ Key = "skip5", Kind = "product", Id = 0, Price = 59, Name = "5 skips", Skips = 5 },
-	{ Key = "coins1", Kind = "product", Id = 0, Price = 49, Name = "Handful of coins", Coins = 1500 },
-	{ Key = "coins2", Kind = "product", Id = 0, Price = 149, Name = "Bag of coins", Coins = 6000 },
-	{ Key = "coins3", Kind = "product", Id = 0, Price = 499, Name = "Chest of coins", Coins = 25000 },
+	{ Key = "skip1", Kind = "product", Id = 3750608626, Price = 15, Name = "1 skip", Skips = 1 },
+	{ Key = "skip5", Kind = "product", Id = 3750610963, Price = 59, Name = "5 skips", Skips = 5 },
+	{ Key = "coins1", Kind = "product", Id = 3750611135, Price = 49, Name = "Handful of coins", Coins = 1500 },
+	{ Key = "coins2", Kind = "product", Id = 3750611362, Price = 149, Name = "Bag of coins", Coins = 6000 },
+	{ Key = "coins3", Kind = "product", Id = 3750612065, Price = 499, Name = "Chest of coins", Coins = 25000 },
 }
 
 -- Миры: двери в лобби. Ready = true значит мир построен и открыт.
