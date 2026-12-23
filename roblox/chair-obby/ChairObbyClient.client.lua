@@ -25,6 +25,7 @@ local rewardRemote = remotes:WaitForChild("ClaimReward")
 local skipRemote = remotes:WaitForChild("SkipStage")
 local enterWorldRemote = remotes:WaitForChild("EnterWorld")
 local testBuyRemote = remotes:WaitForChild("TestBuy")
+local languageRemote = remotes:WaitForChild("SetLanguage")
 local shopFolder = ReplicatedStorage:WaitForChild("ChairShop")
 local course = Workspace:WaitForChild("Course")
 local hazardsFolder = course:WaitForChild("Hazards")
@@ -42,6 +43,222 @@ local SETTINGS = {
 	HitboxBottom = 0.5, -- нижний край «зоны поражения» над полом (колёсики не считаются)
 	HitboxTop = 2.2,    -- верхний край относительно центра персонажа
 }
+
+----------------------------------------------------------------
+-- ЯЗЫК
+-- Все надписи в обоих скриптах написаны по-английски, а здесь их русский перевод.
+-- Новая надпись: пишешь её в коде по-английски и добавляешь сюда строку ["English"] = "Русский".
+-- Чего здесь нет, то останется английским. %s и %d — места для чисел и названий.
+-- У кого Roblox на русском, видит русский; остальные — английский. Сменить можно в настройках игры.
+----------------------------------------------------------------
+local function skipsInRussian(n) -- склонение: 1 пропуск, 2 пропуска, 5 пропусков
+	local word = "пропусков"
+	if n % 10 == 1 and n % 100 ~= 11 then
+		word = "пропуск"
+	elseif n % 10 >= 2 and n % 10 <= 4 and (n % 100 < 12 or n % 100 > 14) then
+		word = "пропуска"
+	end
+	return string.format("+%d %s", n, word)
+end
+local RU: { [string]: any } = {
+	-- Кнопки и окна
+	["Skip"] = "Пропустить",
+	["Daily"] = "Ежедневно",
+	["Gifts"] = "Подарки",
+	["Settings"] = "Настройки",
+	["Shop"] = "Магазин",
+	["Chairs"] = "Кресла",
+	["My Chairs"] = "Мои кресла",
+	["Worlds"] = "Миры",
+	["Music"] = "Музыка",
+	["No tracks"] = "Нет треков",
+	["Checkpoint"] = "Чекпоинт",
+	["Lobby"] = "В лобби",
+	["Coins"] = "Монеты",
+	["Robux Shop"] = "Донат",
+	["Language"] = "Язык",
+	["English"] = "Русский",
+	["Rolling sound"] = "Звук колёсиков",
+	["Player list"] = "Список игроков",
+
+	-- Кресла и магазин
+	["Basic Chair"] = "Обычное кресло",
+	["Boss Chair"] = "Кресло босса",
+	["Gaming Chair"] = "Геймерское кресло",
+	["Turbo Chair"] = "Турбо-кресло",
+	["Golden Throne"] = "Золотой трон",
+	["Comet Chair"] = "Кресло «Комета»",
+	["Speed"] = "Скорость",
+	["Double jump"] = "Двойной прыжок",
+	["Dash"] = "Рывок",
+	["Shield"] = "Щит",
+	["Blocks a hit"] = "Щит от удара",
+	["No abilities"] = "Без умений",
+	["Equipped"] = "Выбрано",
+	["Equip"] = "Выбрать",
+	["Buy a chair!"] = "Купи кресло!",
+	["Chairs for «%s» arrive with that world"] = "Кресла мира «%s» появятся вместе с миром",
+	["Free"] = "Бесплатно",
+	["Exclusive"] = "Эксклюзив",
+	["Coins ×%s"] = "Монеты ×%s",
+	["%s coins"] = "%s монет",
+	["Open shop"] = "Открыть магазин",
+
+	-- Товары за Robux
+	["Double coins for stages and finishes, forever"] = "Навсегда вдвое больше монет за этапы и финиш",
+	["Coins ×%s, double jump, dash, shield. The best chair in the game!"] = "Монеты ×%s, двойной прыжок, рывок, щит. Лучшее кресло в игре!",
+	["1 skip"] = "1 пропуск",
+	["5 skips"] = "5 пропусков",
+	["Handful of coins"] = "Горсть монет",
+	["Bag of coins"] = "Мешок монет",
+	["Chest of coins"] = "Сундук монет",
+	["Owned"] = "Куплено",
+	["Studio test mode: items are free until they have an ID"] = "Режим проверки в Студии: покупки бесплатные, пока у товаров нет ID",
+
+	-- Награды и подарки
+	["Day %s"] = "День %s",
+	["+ skip"] = "+ пропуск",
+	["Skip ticket"] = "Пропуск",
+	["Claim reward"] = "Забрать награду",
+	["Next reward in %s"] = "Следующая через %s",
+	["Claim"] = "Забрать",
+	["Claimed"] = "Получено",
+	["Play longer to claim gifts. New ones tomorrow!"] = "Играй дольше и забирай подарки. Завтра будут новые!",
+
+	-- Миры
+	["World %s"] = "Мир %s",
+	["Office"] = "Офис",
+	["School"] = "Школа",
+	["Airport"] = "Аэропорт",
+	["Skyscraper"] = "Небоскрёб",
+	["Space"] = "Космос",
+	["Play"] = "Играть",
+	["Soon"] = "Скоро",
+	["This world is still being built"] = "Этот мир ещё строится",
+
+	-- Во время игры
+	["Zone %d  ·  Stage %d of %d"] = "Зона %d  ·  Этап %d из %d",
+	["Best  %s"] = "Рекорд  %s",
+	["No record yet"] = "Рекорда пока нет",
+	["Dash [Q]"] = "Рывок [Q]",
+	["Double jump: press jump again in the air"] = "Двойной прыжок: нажми прыжок ещё раз в воздухе",
+	["Dash: tap the lightning bolt"] = "Рывок: жми на молнию",
+	["Dash: press Q"] = "Рывок: клавиша Q",
+	["The shield blocks a hit and recharges at checkpoints"] = "Щит простит удар и зарядится на чекпоинте",
+	["Press again to skip this stage"] = "Нажми ещё раз, чтобы пропустить этап",
+	["No skips left. Look for them in gifts!"] = "Пропусков нет. Ищи их в подарках!",
+	["No music added yet"] = "Музыка ещё не добавлена",
+
+	-- Сообщения сервера
+	["World %d «%s» opens soon!"] = "Мир %d «%s» скоро откроется!",
+	["Continuing from checkpoint %d"] = "Продолжаем с чекпоинта %d",
+	["Day %d:  %s"] = "День %d:  %s",
+	["Gift:  %s"] = "Подарок:  %s",
+	["+%s coins"] = "+%s монет",
+	["%s  and  %s"] = "%s  и  %s",
+	["Skips only work on the track"] = "Пропуск работает только на трассе",
+	["You have to beat the last stage yourself!"] = "Последний этап надо пройти самому!",
+	["You are out of skips"] = "Пропуски закончились",
+	["Stage %d skipped. This run is not timed"] = "Этап %d пропущен. Время не в зачёт",
+	["Zone %d complete!   +%s coins"] = "Зона %d пройдена!   +%s монет",
+	["Checkpoint %d/%d   +%s coins"] = "Чекпоинт %d/%d   +%s монет",
+	["FINISH! %s\n%s+%s coins"] = "ФИНИШ! %s\n%s+%s монет",
+	["FINISH!\n%s+%s coins"] = "ФИНИШ!\n%s+%s монет",
+	["FIRST TIME!  "] = "ПЕРВЫЙ ФИНИШ!  ",
+	["NEW RECORD!  "] = "НОВЫЙ РЕКОРД!  ",
+	["You are already in this world"] = "Ты уже в этом мире",
+	["Purchased:  %s"] = "Куплено:  %s",
+	["Not enough coins:  %s more"] = "Не хватает монет:  ещё %s",
+
+	-- Таблички в мире
+	["OFFICE CHAIR OBBY"] = "ОББИ НА ОФИСНОМ КРЕСЛЕ",
+	["CHAIR SHOP"] = "МАГАЗИН КРЕСЕЛ",
+	["BEST TIME"] = "ЛУЧШЕЕ ВРЕМЯ",
+	["WORLD %s"] = "МИР %s",
+	["ZONE %s"] = "ЗОНА %s",
+	["SOON"] = "СКОРО",
+	["START"] = "СТАРТ",
+	["FINISH"] = "ФИНИШ",
+	["OFFICE"] = "ОФИС",
+	["SCHOOL"] = "ШКОЛА",
+	["AIRPORT"] = "АЭРОПОРТ",
+	["SKYSCRAPER"] = "НЕБОСКРЁБ",
+	["SPACE"] = "КОСМОС",
+	["RECEPTION"] = "РЕСЕПШН",
+	["OPEN OFFICE"] = "ОПЕНСПЕЙС",
+	["WAREHOUSE"] = "СКЛАД",
+	["SERVER ROOM"] = "СЕРВЕРНАЯ",
+	["ROOFTOP"] = "КРЫША",
+	["BOSS"] = "БОСС",
+	["DON'T FALL!"] = "НЕ ПАДАЙ!",
+	["GO GO GO!"] = "ВПЕРЁД!",
+	["YOU CAN DO IT!"] = "ТЫ СМОЖЕШЬ!",
+	["ALMOST THERE!"] = "ПОЧТИ!",
+	["TODAY'S TASK:"] = "ЗАДАЧА НА СЕГОДНЯ:",
+	["roll to the finish"] = "доехать до финиша",
+	["on a chair!"] = "на кресле!",
+	["Loading..."] = "Загрузка...",
+	["Records will appear once the game is published"] = "Рекорды появятся после публикации игры",
+	["Could not load the records, trying again soon"] = "Не удалось загрузить рекорды, попробуем позже",
+	["Nobody has finished yet. Be the first!"] = "Пока никто не доехал до финиша. Будь первым!",
+	["+%d skip"] = skipsInRussian,
+	["+%d skips"] = skipsInRussian,
+}
+
+local language = "en"
+local autoLocalize = true -- можно ли Roblox самому переводить английский текст на другие языки
+
+-- Русский перевод надписи или nil. Числа подставляются сами: «600 coins» находится по строке «%s coins»
+local function russian(text)
+	if RU[text] then return RU[text] end
+	local numbers = {}
+	local key = string.gsub(text, "%d[%d,%.]*", function(n)
+		local tail = string.match(n, "[,%.]*$") or ""
+		table.insert(numbers, string.sub(n, 1, #n - #tail))
+		return "%s" .. tail
+	end)
+	if #numbers > 0 and type(RU[key]) == "string" then
+		return string.format(RU[key], table.unpack(numbers))
+	end
+	-- таблички из нескольких строк или частей переводим по кусочкам
+	for _, separator in ipairs({ "\n", " · " }) do
+		if string.find(text, separator, 1, true) then
+			local parts, found = string.split(text, separator), false
+			for i, part in ipairs(parts) do
+				local translated = russian(part)
+				found = found or translated ~= nil
+				parts[i] = translated or part
+			end
+			return found and table.concat(parts, separator) or nil
+		end
+	end
+	return nil
+end
+
+-- Готовый текст на нужном языке. message — строка или { "фраза с %d и %s", значения... }
+local function say(message)
+	if type(message) == "string" then
+		return language == "ru" and russian(message) or message
+	elseif type(message) ~= "table" then
+		return message
+	end
+	local values = {}
+	for i = 2, #message do
+		values[i - 1] = say(message[i])
+	end
+	local phrase = language == "ru" and RU[message[1]] or message[1]
+	if type(phrase) == "function" then
+		return phrase(table.unpack(values))
+	end
+	return string.format(phrase, table.unpack(values))
+end
+
+-- Поставить надпись так, чтобы она сама менялась вместе с языком
+local spoken = {} -- [надпись] = что на ней написано
+local function setText(textLabel, message)
+	spoken[textLabel] = message
+	textLabel.Text = say(message)
+end
 
 ----------------------------------------------------------------
 -- Вспомогательное
@@ -132,6 +349,11 @@ local function label(parent, props, stroke)
 	t.Text = ""
 	for k, v in pairs(props) do
 		t[k] = v
+	end
+	if t.Font == FONT_NUM then
+		t.AutoLocalize = false -- числа переводить незачем
+	elseif russian(t.Text) then
+		setText(t, t.Text)
 	end
 	if stroke ~= 0 then
 		outline(t, stroke or 3)
@@ -567,7 +789,7 @@ end)
 -- Верх по центру: пропуск этапа, полоса прогресса, флаг финиша
 ----------------------------------------------------------------
 local topCluster = cluster("Top", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 10), UDim2.fromOffset(560, 80))
-local skipUI = iconButton(topCluster, "skip", "Пропустить", 46, 54, 62)
+local skipUI = iconButton(topCluster, "skip", "Skip", 46, 54, 62)
 local skipCount = label(skipUI.button, {
 	AnchorPoint = CENTER, Position = UDim2.new(0.5, 34, 0, 6), Size = UDim2.fromOffset(40, 30),
 	Font = FONT_NUM, TextSize = 30, TextColor3 = rgb(190, 255, 110), Text = "0", ZIndex = 5,
@@ -615,9 +837,9 @@ tween(finishFlag, { Rotation = 4 }, 1.1, Enum.EasingStyle.Sine, Enum.EasingDirec
 -- Справа сверху: ежедневная награда, подарки, настройки
 ----------------------------------------------------------------
 local rightCluster = cluster("TopRight", Vector2.new(1, 0), UDim2.new(1, -12, 0, 10), UDim2.fromOffset(328, 100))
-local dailyUI = iconButton(rightCluster, "calendar", "Ежедневно", 54, 52, 68)
-local giftUI = iconButton(rightCluster, "gift", "Подарки", 164, 52, 68)
-local settingsUI = iconButton(rightCluster, "gear", "Настройки", 274, 52, 68)
+local dailyUI = iconButton(rightCluster, "calendar", "Daily", 54, 52, 68)
+local giftUI = iconButton(rightCluster, "gift", "Gifts", 164, 52, 68)
+local settingsUI = iconButton(rightCluster, "gear", "Settings", 274, 52, 68)
 local dailyNumber = label(dailyUI.icon, {
 	AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.64), Size = UDim2.fromScale(1, 0.5),
 	Font = FONT_NUM, TextSize = 40, TextColor3 = INK, Text = "1", ZIndex = 5,
@@ -627,12 +849,12 @@ local dailyNumber = label(dailyUI.icon, {
 -- Слева: магазин, кресла, миры, музыка; на трассе ещё чекпоинт и лобби
 ----------------------------------------------------------------
 local leftCluster = cluster("Left", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, -28), UDim2.fromOffset(222, 320))
-local shopUI = iconButton(leftCluster, "cart", "Магазин", 54, 50)
-local chairsUI = iconButton(leftCluster, "chair", "Кресла", 166, 50)
-local worldsUI = iconButton(leftCluster, "globe", "Миры", 54, 160)
-local musicUI = iconButton(leftCluster, "music", "Музыка", 166, 160)
-local checkpointUI = iconButton(leftCluster, "flag", "Чекпоинт", 54, 270)
-local lobbyUI = iconButton(leftCluster, "house", "В лобби", 166, 270)
+local shopUI = iconButton(leftCluster, "cart", "Shop", 54, 50)
+local chairsUI = iconButton(leftCluster, "chair", "Chairs", 166, 50)
+local worldsUI = iconButton(leftCluster, "globe", "Worlds", 54, 160)
+local musicUI = iconButton(leftCluster, "music", "Music", 166, 160)
+local checkpointUI = iconButton(leftCluster, "flag", "Checkpoint", 54, 270)
+local lobbyUI = iconButton(leftCluster, "house", "Lobby", 166, 270)
 local musicButton = musicUI.button
 local checkpointButton = checkpointUI.button
 
@@ -643,7 +865,7 @@ local musicOffIcon = drawIcon(musicUI.button, "music_off", 72, {
 local function setMusicLook(state)
 	musicUI.icon.Visible = state == "on"
 	musicOffIcon.Visible = state ~= "on"
-	musicUI.caption.Text = state == "none" and "Нет треков" or "Музыка"
+	setText(musicUI.caption, state == "none" and "No tracks" or "Music")
 end
 
 ----------------------------------------------------------------
@@ -709,8 +931,8 @@ local goalText = label(goalButton, {
 
 -- Справа посередине: предложения за Robux
 local offersCluster = cluster("Offers", Vector2.new(1, 0.5), UDim2.new(1, -12, 0.5, -20), UDim2.fromOffset(110, 214))
-local x2UI = iconButton(offersCluster, "coin", "Монеты", 55, 52, 72)
-local donateUI = iconButton(offersCluster, "gem", "Донат", 55, 162, 72)
+local x2UI = iconButton(offersCluster, "coin", "Coins", 55, 52, 72)
+local donateUI = iconButton(offersCluster, "gem", "Robux Shop", 55, 162, 72)
 local X2_TEXT = "x2"
 label(x2UI.icon, {
 	AnchorPoint = CENTER, Position = UDim2.fromScale(0.78, 0.74), Size = UDim2.fromOffset(60, 36), Rotation = -8,
@@ -835,14 +1057,14 @@ local function confettiBurst()
 end
 
 local noteToken, bannerToken = 0, 0
-local function showToast(textValue, kind)
+local function showToast(message, kind) -- message — как в say()
 	noteToken += 1
 	local my = noteToken
 	local bad = kind == "bad"
 	setGradient(toastGradient, bad and PALETTE.red or PALETTE.green)
 	toastGood.Visible = not bad
 	toastBad.Visible = bad
-	toastText.Text = textValue
+	setText(toastText, message)
 	toast.Visible = true
 	toast.Position = UDim2.fromOffset(-460, 0)
 	tween(toast, { Position = UDim2.fromOffset(0, 0) }, 0.35, Enum.EasingStyle.Back)
@@ -856,10 +1078,10 @@ local function showToast(textValue, kind)
 		end)
 	end)
 end
-local function showFinish(textValue)
+local function showFinish(message)
 	bannerToken += 1
 	local my = bannerToken
-	bannerText.Text = textValue
+	setText(bannerText, message)
 	bannerRoot.Visible = true
 	banner.Rotation = -7
 	bannerScale.Scale = 0
@@ -876,11 +1098,11 @@ local function showFinish(textValue)
 		end)
 	end)
 end
-notifyRemote.OnClientEvent:Connect(function(textValue, kind)
+notifyRemote.OnClientEvent:Connect(function(message, kind)
 	if kind == "finish" then
-		showFinish(textValue)
+		showFinish(message)
 	else
-		showToast(textValue, kind)
+		showToast(message, kind)
 	end
 end)
 
@@ -1022,9 +1244,9 @@ local CARD_OFF = { rgb(214, 218, 230), rgb(180, 185, 204) }
 local function rewardText(cfg)
 	local coins, skips = cfg:GetAttribute("Coins") or 0, cfg:GetAttribute("Skips") or 0
 	if coins > 0 and skips > 0 then
-		return fmt(coins) .. "\n+ пропуск"
+		return fmt(coins) .. "\n+ skip"
 	elseif skips > 0 then
-		return "Пропуск"
+		return "Skip ticket"
 	end
 	return fmt(coins)
 end
@@ -1086,8 +1308,8 @@ end
 ----------------------------------------------------------------
 -- Магазин и «Мои кресла»: одно окно, во втором случае видны только купленные
 ----------------------------------------------------------------
-local shopWindow = makeWindow("Магазин", "cart", 900, 462, PALETTE.orange)
-local chairsWindow = makeWindow("Мои кресла", "chair", 900, 462, PALETTE.blue)
+local shopWindow = makeWindow("Shop", "cart", 900, 462, PALETTE.orange)
+local chairsWindow = makeWindow("My Chairs", "chair", 900, 462, PALETTE.blue)
 
 -- сколько монет у игрока: справа от заголовка
 local balanceLabels = {}
@@ -1199,9 +1421,9 @@ end
 
 -- Умения кресла рядом значков; у щита число ударов
 local PERKS = { -- значок, есть ли умение у кресла, что оно делает
-	{ "jump2", function(def) return def.DoubleJump end, "Двойной прыжок" },
-	{ "dash", function(def) return def.Dash end, "Рывок" },
-	{ "shield", function(def) return def.Shield > 0 end, "Щит от удара" },
+	{ "jump2", function(def) return def.DoubleJump end, "Double jump" },
+	{ "dash", function(def) return def.Dash end, "Dash" },
+	{ "shield", function(def) return def.Shield > 0 end, "Blocks a hit" },
 }
 local function perkRow(parent, def, y, size)
 	local list = {}
@@ -1251,10 +1473,10 @@ for _, w in ipairs({ shopWindow, chairsWindow }) do
 		label(c, {
 			Position = UDim2.fromOffset(4, 146), Size = UDim2.new(1, -8, 0, 42), TextSize = 19, TextWrapped = true, Text = def.Name,
 		}, 2.8)
-		statBar(c, 190, "Скорость", def.Speed, maxSpeed, PALETTE.green)
-		statBar(c, 222, "Монеты", def.Coins, maxCoins, PALETTE.gold, "x" .. def.Coins)
+		statBar(c, 190, "Speed", def.Speed, maxSpeed, PALETTE.green)
+		statBar(c, 222, "Coins", def.Coins, maxCoins, PALETTE.gold, "x" .. def.Coins)
 		if perkRow(c, def, 272, 32) == 0 then
-			label(c, { Position = UDim2.fromOffset(4, 262), Size = UDim2.new(1, -8, 0, 20), TextSize = 15, TextColor3 = rgb(130, 135, 165), Text = "Без умений" }, 0)
+			label(c, { Position = UDim2.fromOffset(4, 262), Size = UDim2.new(1, -8, 0, 20), TextSize = 15, TextColor3 = rgb(130, 135, 165), Text = "No abilities" }, 0)
 		end
 		local b = pillButton(c, {
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -24, 0, 46),
@@ -1293,7 +1515,7 @@ for i, cfg in ipairs(sortedList("Worlds")) do
 			shopWorld = i
 			updateShop()
 		else
-			showToast("Кресла мира «" .. (cfg:GetAttribute("DisplayName") or "") .. "» появятся вместе с миром", "bad")
+			showToast({ "Chairs for «%s» arrive with that world", cfg:GetAttribute("DisplayName") or "" }, "bad")
 		end
 	end)
 end
@@ -1323,17 +1545,17 @@ function updateShop()
 		b.text.TextSize = isOwned and 20 or (c.def.Price >= 100000 and 21 or 25)
 		b.text.Position = UDim2.fromOffset((isOwned or robux) and 0 or 13, 0)
 		if id == equipped then
-			b.text.Text = "Выбрано"
+			setText(b.text, "Equipped")
 			setGradient(b.gradient, PALETTE.gold)
 		elseif isOwned then
-			b.text.Text = "Выбрать"
+			setText(b.text, "Equip")
 			setGradient(b.gradient, PALETTE.blue)
 		elseif robux then
-			b.text.Text = "R$ " .. fmt(robux.Price)
+			setText(b.text, "R$ " .. fmt(robux.Price))
 			setGradient(b.gradient, PALETTE.purple)
 		else
 			local affordable = coins >= c.def.Price
-			b.text.Text = fmt(c.def.Price)
+			setText(b.text, fmt(c.def.Price))
 			setGradient(b.gradient, affordable and PALETTE.green or PALETTE.grey)
 			canBuySomething = canBuySomething or affordable
 		end
@@ -1351,7 +1573,7 @@ function updateShop()
 	if goal then
 		tween(goalFill, { Size = UDim2.fromScale(math.clamp(coins / goal.Price, 0, 1), 1) }, 0.6)
 		goalText.Font = coins >= goal.Price and FONT or FONT_NUM
-		goalText.Text = coins >= goal.Price and "Купи кресло!" or (fmt(coins) .. " / " .. fmt(goal.Price))
+		setText(goalText, coins >= goal.Price and "Buy a chair!" or (fmt(coins) .. " / " .. fmt(goal.Price)))
 	end
 end
 
@@ -1369,7 +1591,7 @@ end)
 ----------------------------------------------------------------
 -- Окно «Донат»: сверху то, что покупается навсегда, снизу монеты и пропуски
 ----------------------------------------------------------------
-local donateWindow = makeWindow("Донат", "gem", 900, 486, PALETTE.purple)
+local donateWindow = makeWindow("Robux Shop", "gem", 900, 486, PALETTE.purple)
 local donateCards = {}
 local passRow = cardRow(donateWindow, 176)
 local productRow = cardRow(donateWindow, 196)
@@ -1433,7 +1655,7 @@ for i, item in ipairs(robuxItems) do
 end
 label(donateWindow.body, {
 	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 10), Size = UDim2.new(1, 0, 0, 22), TextSize = 16, TextColor3 = INK,
-	Text = "Режим проверки в Студии: покупки бесплатные, пока у товаров нет ID", Visible = robuxItems[1] ~= nil and robuxItems[1].Test,
+	Text = "Studio test mode: items are free until they have an ID", Visible = robuxItems[1] ~= nil and robuxItems[1].Test,
 }, 0)
 
 local function updateDonate()
@@ -1442,7 +1664,7 @@ local function updateDonate()
 		local item = c.item
 		local owned = item.Kind == "pass" and ownsPass(item.Key)
 		c.button.text.Font = owned and FONT or FONT_NUM
-		c.button.text.Text = owned and "Куплено" or ("R$ " .. fmt(item.Price))
+		setText(c.button.text, owned and "Owned" or ("R$ " .. fmt(item.Price)))
 		setGradient(c.button.gradient, owned and PALETTE.gold or PALETTE.green)
 		if item.Kind == "product" and item.Price > 0 then
 			local kind = item.Coins > 0 and "coins" or "skips"
@@ -1477,7 +1699,7 @@ end
 ----------------------------------------------------------------
 -- Ежедневная награда
 ----------------------------------------------------------------
-local dailyWindow = makeWindow("Ежедневно", "calendar", 860, 330, PALETTE.red)
+local dailyWindow = makeWindow("Daily", "calendar", 860, 330, PALETTE.red)
 label(dailyWindow.icon, {
 	AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.64), Size = UDim2.fromScale(1, 0.5),
 	Font = FONT_NUM, TextSize = 46, TextColor3 = INK, Text = "7", ZIndex = 5,
@@ -1487,7 +1709,7 @@ do
 	local row = cardRow(dailyWindow, 176)
 	for i, cfg in ipairs(sortedList("DailyRewards")) do
 		local c, grad = card(row, i, 104, CARD)
-		label(c, { Position = UDim2.fromOffset(0, 8), Size = UDim2.new(1, 0, 0, 24), TextSize = 21, Text = "День " .. i })
+		label(c, { Position = UDim2.fromOffset(0, 8), Size = UDim2.new(1, 0, 0, 24), TextSize = 21, Text = "Day " .. i })
 		drawIcon(c, rewardIcon(cfg), 64, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 76) })
 		label(c, {
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -4, 0, 46),
@@ -1516,14 +1738,14 @@ local function updateDaily()
 		setGradient(c.gradient, i <= claimed and CARD_DONE or ((ready and i == claimed + 1) and CARD_GOLD or CARD))
 	end
 	setGradient(dailyButton.gradient, ready and PALETTE.green or PALETTE.grey)
-	dailyButton.text.Text = ready and "Забрать награду"
-		or "Следующая через " .. clockText((player:GetAttribute("DailyNextAt") or 0) - Workspace:GetServerTimeNow())
+	setText(dailyButton.text, ready and "Claim reward"
+		or { "Next reward in %s", clockText((player:GetAttribute("DailyNextAt") or 0) - Workspace:GetServerTimeNow()) })
 end
 
 ----------------------------------------------------------------
 -- Подарки за время в игре
 ----------------------------------------------------------------
-local giftWindow = makeWindow("Подарки", "gift", 860, 326, PALETTE.purple)
+local giftWindow = makeWindow("Gifts", "gift", 860, 326, PALETTE.purple)
 local giftCards = {}
 do
 	local row = cardRow(giftWindow, 206)
@@ -1535,7 +1757,7 @@ do
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -22, 0, 44),
 		}, PALETTE.grey, 20)
 		local got = label(c, {
-			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -8, 0, 44), TextSize = 19, Text = "Получено",
+			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -8, 0, 44), TextSize = 19, Text = "Claimed",
 		})
 		local done = drawIcon(c, "check", 58, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 14, 0, 62), Visible = false, ZIndex = 4 })
 		giftCards[i] = { seconds = cfg:GetAttribute("Seconds") or 0, gradient = grad, button = b, done = done, got = got }
@@ -1548,7 +1770,7 @@ do
 end
 label(giftWindow.body, {
 	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 4), Size = UDim2.new(1, 0, 0, 28), TextSize = 21,
-	Text = "Играй дольше и забирай подарки. Завтра будут новые!",
+	Text = "Play longer to claim gifts. New ones tomorrow!",
 })
 
 local function updateGifts()
@@ -1558,7 +1780,7 @@ local function updateGifts()
 	local nextGift = giftCards[claimed + 1]
 	local ready = nextGift ~= nil and startedAt ~= nil and elapsed >= nextGift.seconds
 	setBadge(giftUI, ready)
-	giftUI.caption.Text = (nextGift and not ready and startedAt) and clockText(nextGift.seconds - elapsed) or "Подарки"
+	setText(giftUI.caption, (nextGift and not ready and startedAt) and clockText(nextGift.seconds - elapsed) or "Gifts")
 	if openedWindow ~= giftWindow then return end
 	for i, g in ipairs(giftCards) do
 		local isDone, isReady = i <= claimed, elapsed >= g.seconds
@@ -1569,26 +1791,26 @@ local function updateGifts()
 		setGradient(g.button.gradient, isReady and PALETTE.green or PALETTE.grey)
 		g.button.text.Font = isReady and FONT or FONT_NUM
 		g.button.text.TextSize = isReady and 20 or 28
-		g.button.text.Text = isReady and "Забрать" or clockText(g.seconds - elapsed)
+		setText(g.button.text, isReady and "Claim" or clockText(g.seconds - elapsed))
 	end
 end
 
 ----------------------------------------------------------------
 -- Миры
 ----------------------------------------------------------------
-local worldsWindow = makeWindow("Миры", "globe", 812, 326, PALETTE.blue)
+local worldsWindow = makeWindow("Worlds", "globe", 812, 326, PALETTE.blue)
 do
 	local row = cardRow(worldsWindow, 250)
 	for i, cfg in ipairs(sortedList("Worlds")) do
 		local open = cfg:GetAttribute("Ready") == true
 		local c = card(row, i, 142, open and CARD_GOLD or CARD_OFF)
-		label(c, { Position = UDim2.fromOffset(0, 10), Size = UDim2.new(1, 0, 0, 20), TextSize = 20, Text = "Мир " .. i })
+		label(c, { Position = UDim2.fromOffset(0, 10), Size = UDim2.new(1, 0, 0, 20), TextSize = 20, Text = "World " .. i })
 		drawIcon(c, cfg:GetAttribute("Icon") or "globe", 88, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 90) })
 		label(c, { Position = UDim2.fromOffset(4, 146), Size = UDim2.new(1, -8, 0, 26), TextSize = 22, Text = cfg:GetAttribute("DisplayName") or "" })
 		local b = pillButton(c, {
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), Size = UDim2.new(1, -24, 0, 48),
 		}, open and PALETTE.green or PALETTE.grey, 23)
-		b.text.Text = open and "Играть" or "Скоро"
+		setText(b.text, open and "Play" or "Soon")
 		if not open then
 			drawIcon(c, "lock", 46, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 40, 0, 122), Rotation = 8, ZIndex = 4 })
 		end
@@ -1597,7 +1819,7 @@ do
 				closeWindow()
 				enterWorldRemote:FireServer(i)
 			else
-				showToast("Этот мир ещё строится", "bad")
+				showToast("This world is still being built", "bad")
 			end
 		end)
 	end
@@ -1606,8 +1828,8 @@ end
 ----------------------------------------------------------------
 -- Настройки: переключатели
 ----------------------------------------------------------------
-local settingsWindow = makeWindow("Настройки", "gear", 470, 316, PALETTE.dark)
-local function settingToggle(order, text, iconName, on, onClick)
+local settingsWindow = makeWindow("Settings", "gear", 470, 400, PALETTE.dark)
+local function settingRow(order, text, iconName)
 	local row = make("Frame", {
 		Position = UDim2.fromOffset(0, (order - 1) * 84), Size = UDim2.new(1, 0, 0, 72), BackgroundColor3 = WHITE,
 	}, settingsWindow.body)
@@ -1619,6 +1841,10 @@ local function settingToggle(order, text, iconName, on, onClick)
 		Position = UDim2.fromOffset(80, 0), Size = UDim2.new(1, -190, 1, 0), TextSize = 23,
 		TextXAlignment = Enum.TextXAlignment.Left, Text = text,
 	})
+	return row
+end
+local function settingToggle(order, text, iconName, on, onClick)
+	local row = settingRow(order, text, iconName)
 	local track = make("TextButton", {
 		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(84, 42),
 		BackgroundColor3 = WHITE, AutoButtonColor = false, Text = "",
@@ -1644,8 +1870,8 @@ local function settingToggle(order, text, iconName, on, onClick)
 	return toggle
 end
 -- что делают «Музыка» и «Звук колёсиков», записано ниже, в разделе ЗВУК
-local musicToggle = settingToggle(1, "Музыка", "music", true, function() end)
-local rollToggle = settingToggle(2, "Звук колёсиков", "chair", true, function() end)
+local musicToggle = settingToggle(1, "Music", "music", true, function() end)
+local rollToggle = settingToggle(2, "Rolling sound", "chair", true, function() end)
 
 -- Список игроков Roblox стоит в том же углу, что и значки, поэтому сначала он спрятан
 local playersToggle
@@ -1654,8 +1880,21 @@ local function showPlayerList(on)
 	rightCluster.Position = UDim2.new(1, on and -330 or -12, 0, 10)
 	playersToggle.set(on)
 end
-playersToggle = settingToggle(3, "Список игроков", "players", false, showPlayerList)
+playersToggle = settingToggle(3, "Player list", "players", false, showPlayerList)
 showPlayerList(false)
+
+-- Язык: на кнопке выбранный, нажатие переключает на другой. Выбор запоминается
+do
+	local b = pillButton(settingRow(4, "Language", "globe"), {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(136, 46),
+	}, PALETTE.blue, 20)
+	setText(b.text, "English") -- в переводе здесь «Русский»
+	b.button.Activated:Connect(function()
+		local other = language == "ru" and "en" or "ru"
+		player:SetAttribute("Language", other)
+		languageRemote:FireServer(other)
+	end)
+end
 
 ----------------------------------------------------------------
 -- Что делают кнопки
@@ -1693,14 +1932,14 @@ skipUI.button.Activated:Connect(function()
 			skipRemote:FireServer()
 		else
 			skipAskedAt = os.clock()
-			showToast("Нажми ещё раз, чтобы пропустить этап", "good")
+			showToast("Press again to skip this stage", "good")
 		end
 	elseif robuxByKey.skip1 and not robuxByKey.skip1.Test and currentStage() < TOTAL - 1 then
 		buyRobux(robuxByKey.skip1)
 	elseif robuxByKey.skip1 then
 		openWindow(donateWindow)
 	else
-		showToast("Пропусков нет. Ищи их в подарках!", "bad")
+		showToast("No skips left. Look for them in gifts!", "bad")
 	end
 end)
 
@@ -1719,9 +1958,74 @@ camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScales)
 updateScales()
 
 ----------------------------------------------------------------
+-- ЯЗЫК: таблички в мире (их ставит сервер, по-английски) и смена языка
+----------------------------------------------------------------
+do
+	local signs = {} -- [табличка или подсказка] = { функции, которые ставят текст на нужном языке }
+	local function watchText(o, property)
+		local source, shown = o[property], nil
+		local mayLocalize = o.AutoLocalize
+		local function show()
+			shown = say(source)
+			o.AutoLocalize = mayLocalize and autoLocalize
+			if o[property] ~= shown then
+				o[property] = shown
+			end
+		end
+		table.insert(signs[o], show)
+		show()
+		-- сервер поменял текст (например, рекорды на доске)
+		o:GetPropertyChangedSignal(property):Connect(function()
+			if o[property] ~= shown then
+				source = o[property]
+				show()
+			end
+		end)
+	end
+	local function watchSign(o)
+		if o:IsA("TextLabel") then
+			signs[o] = {}
+			watchText(o, "Text")
+		elseif o:IsA("ProximityPrompt") then
+			signs[o] = {}
+			watchText(o, "ActionText")
+			watchText(o, "ObjectText")
+		end
+	end
+
+	local function applyLanguage()
+		local chosen = player:GetAttribute("Language")
+		local russianAccount = string.sub(player.LocaleId, 1, 2) == "ru"
+		language = chosen or (russianAccount and "ru" or "en")
+		-- английский текст Roblox может сам перевести, скажем, на испанский; наш русский трогать не надо
+		autoLocalize = language == "en" and not russianAccount
+		gui.AutoLocalize = autoLocalize
+		for textLabel, message in pairs(spoken) do
+			textLabel.Text = say(message)
+		end
+		for _, list in pairs(signs) do
+			for _, show in ipairs(list) do
+				show()
+			end
+		end
+	end
+	applyLanguage()
+	player:GetAttributeChangedSignal("Language"):Connect(applyLanguage)
+	player:GetPropertyChangedSignal("LocaleId"):Connect(applyLanguage)
+
+	for _, o in ipairs(Workspace:GetDescendants()) do
+		watchSign(o)
+	end
+	Workspace.DescendantAdded:Connect(watchSign)
+	Workspace.DescendantRemoving:Connect(function(o)
+		signs[o] = nil
+	end)
+end
+
+----------------------------------------------------------------
 -- Обновление надписей каждый кадр
 ----------------------------------------------------------------
-local shownStage = nil
+local shownStage, shownBest = nil, nil
 local slowTimer = 0
 RunService.Heartbeat:Connect(function(dt)
 	local stage = currentStage()
@@ -1736,7 +2040,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 		shownStage = stage
 		local zone = math.min(math.ceil(TOTAL / ZONE_LENGTH), stage // ZONE_LENGTH + 1)
-		progressText.Text = string.format("Зона %d  ·  Этап %d из %d", zone, stage, TOTAL)
+		setText(progressText, { "Zone %d  ·  Stage %d of %d", zone, stage, TOTAL })
 	end
 	checkpointUI.button.Visible = not inLobby
 	lobbyUI.button.Visible = not inLobby
@@ -1755,7 +2059,10 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 	local best = player:GetAttribute("BestTime") or 0
 	bestLabel.Visible = not (inLobby and touch) -- на телефоне в лобби надпись висела бы посреди экрана
-	bestLabel.Text = best > 0 and ("Рекорд  " .. formatTime(best)) or "Рекорда пока нет"
+	if best ~= shownBest then
+		shownBest = best
+		setText(bestLabel, best > 0 and { "Best  %s", formatTime(best) } or "No record yet")
+	end
 
 	updateCoins()
 	updateCups()
@@ -2034,8 +2341,8 @@ do
 		cluster_.AnchorPoint = Vector2.new(1, 1)
 		cluster_.Position = UDim2.new(1, small and -104 or -184, 1, -14)
 	end
-	local dashUI = iconButton(cluster_, "dash", touch and "Рывок" or "Рывок [Q]", 60, 52, 72)
-	local shieldUI = iconButton(cluster_, "shield", "Щит", 170, 52, 72)
+	local dashUI = iconButton(cluster_, "dash", touch and "Dash" or "Dash [Q]", 60, 52, 72)
+	local shieldUI = iconButton(cluster_, "shield", "Shield", 170, 52, 72)
 	updateScales()
 	-- тёмный кружок с числом поверх значка: умение перезаряжается
 	local function cooldownCover(ui)
@@ -2182,9 +2489,9 @@ do
 		local def = myChair()
 		shieldLeft = def.Shield
 		local hints = {
-			{ def.DoubleJump, "Двойной прыжок: нажми прыжок ещё раз в воздухе" },
-			{ def.Dash, touch and "Рывок: жми на молнию" or "Рывок: клавиша Q" },
-			{ def.Shield > 0, "Щит простит удар и зарядится на чекпоинте" },
+			{ def.DoubleJump, "Double jump: press jump again in the air" },
+			{ def.Dash, touch and "Dash: tap the lightning bolt" or "Dash: press Q" },
+			{ def.Shield > 0, "The shield blocks a hit and recharges at checkpoints" },
 		}
 		task.spawn(function()
 			for i, hint in ipairs(hints) do
@@ -2367,7 +2674,7 @@ updateMusicButton()
 
 local function toggleMusic()
 	if #musicIds == 0 then
-		showToast("Музыка ещё не добавлена", "bad")
+		showToast("No music added yet", "bad")
 		return
 	end
 	musicOn = not musicOn

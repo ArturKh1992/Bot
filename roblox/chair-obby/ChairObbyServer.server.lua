@@ -58,6 +58,12 @@ local GIFTS = {
 }
 
 ----------------------------------------------------------------
+-- ЯЗЫК. Все названия и надписи ниже написаны по-английски: их видит большинство игроков.
+-- Русский перевод лежит в таблице RU в начале скрипта ChairObbyClient.
+-- Поменял здесь название — поменяй его и там, иначе у русских игроков оно станет английским.
+----------------------------------------------------------------
+
+----------------------------------------------------------------
 -- ТОВАРЫ ЗА ROBUX
 -- 1. Опубликуй игру. 2. На create.roblox.com открой игру, раздел Monetization:
 --    Kind = "pass"    создаётся в Passes (покупается один раз, навсегда),
@@ -67,25 +73,25 @@ local GIFTS = {
 -- Пока ID = 0: в Студии товар выдаётся бесплатно для проверки, а в настоящей игре он скрыт.
 ----------------------------------------------------------------
 local ROBUX_SHOP: { any } = {
-	{ Key = "x2coins", Kind = "pass", Id = 0, Price = 199, Name = "Монеты ×2",
-		Text = "Навсегда вдвое больше монет за этапы и финиш" },
-	{ Key = "comet", Kind = "pass", Id = 0, Price = 349, Name = "Кресло «Комета»", Chair = "comet",
+	{ Key = "x2coins", Kind = "pass", Id = 0, Price = 199, Name = "Coins ×2",
+		Text = "Double coins for stages and finishes, forever" },
+	{ Key = "comet", Kind = "pass", Id = 0, Price = 349, Name = "Comet Chair", Chair = "comet",
 		Text = "" }, -- описание составляется само из умений кресла
-	{ Key = "skip1", Kind = "product", Id = 0, Price = 15, Name = "1 пропуск", Skips = 1 },
-	{ Key = "skip5", Kind = "product", Id = 0, Price = 59, Name = "5 пропусков", Skips = 5 },
-	{ Key = "coins1", Kind = "product", Id = 0, Price = 49, Name = "Горсть монет", Coins = 1500 },
-	{ Key = "coins2", Kind = "product", Id = 0, Price = 149, Name = "Мешок монет", Coins = 6000 },
-	{ Key = "coins3", Kind = "product", Id = 0, Price = 499, Name = "Сундук монет", Coins = 25000 },
+	{ Key = "skip1", Kind = "product", Id = 0, Price = 15, Name = "1 skip", Skips = 1 },
+	{ Key = "skip5", Kind = "product", Id = 0, Price = 59, Name = "5 skips", Skips = 5 },
+	{ Key = "coins1", Kind = "product", Id = 0, Price = 49, Name = "Handful of coins", Coins = 1500 },
+	{ Key = "coins2", Kind = "product", Id = 0, Price = 149, Name = "Bag of coins", Coins = 6000 },
+	{ Key = "coins3", Kind = "product", Id = 0, Price = 499, Name = "Chest of coins", Coins = 25000 },
 }
 
 -- Миры: двери в лобби. Ready = true значит мир построен и открыт.
 -- CoinRate — во сколько раз больше монет дают в этом мире (кресла следующих миров тоже дороже).
 local WORLDS = {
-	{ Name = "Офис", CoinRate = 1, Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true },
-	{ Name = "Школа", CoinRate = 3, Color = Color3.fromRGB(80, 150, 255), Light = Color3.fromRGB(195, 220, 255), Icon = "school" },
-	{ Name = "Аэропорт", CoinRate = 10, Color = Color3.fromRGB(255, 160, 40), Light = Color3.fromRGB(255, 225, 185), Icon = "airport" },
-	{ Name = "Небоскрёб", CoinRate = 30, Color = Color3.fromRGB(180, 90, 255), Light = Color3.fromRGB(230, 205, 255), Icon = "skyscraper" },
-	{ Name = "Космос", CoinRate = 100, Color = Color3.fromRGB(255, 70, 120), Light = Color3.fromRGB(255, 200, 215), Icon = "space" },
+	{ Name = "Office", CoinRate = 1, Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true },
+	{ Name = "School", CoinRate = 3, Color = Color3.fromRGB(80, 150, 255), Light = Color3.fromRGB(195, 220, 255), Icon = "school" },
+	{ Name = "Airport", CoinRate = 10, Color = Color3.fromRGB(255, 160, 40), Light = Color3.fromRGB(255, 225, 185), Icon = "airport" },
+	{ Name = "Skyscraper", CoinRate = 30, Color = Color3.fromRGB(180, 90, 255), Light = Color3.fromRGB(230, 205, 255), Icon = "skyscraper" },
+	{ Name = "Space", CoinRate = 100, Color = Color3.fromRGB(255, 70, 120), Light = Color3.fromRGB(255, 200, 215), Icon = "space" },
 }
 
 -- Кресла. World — мир, в разделе которого кресло продаётся; Style — как выглядит (функция в CHAIR_STYLES).
@@ -93,16 +99,16 @@ local WORLDS = {
 -- DoubleJump — второй прыжок в воздухе, Dash — рывок вперёд (DashCooldown — перезарядка в секундах, обычно 4),
 -- Shield — сколько ударов прощает на каждом этапе.
 local CHAIRS: { any } = {
-	{ Id = "basic", World = 1, Style = "basic", Name = "Обычное кресло", Price = 0, Speed = 20, Jump = 50, Coins = 1 },
-	{ Id = "boss", World = 1, Style = "boss", Name = "Кресло босса", Price = 600, Speed = 23, Jump = 53, Coins = 1.5 },
-	{ Id = "gamer", World = 1, Style = "gamer", Name = "Геймерское кресло", Price = 6000, Speed = 27, Jump = 56, Coins = 2,
+	{ Id = "basic", World = 1, Style = "basic", Name = "Basic Chair", Price = 0, Speed = 20, Jump = 50, Coins = 1 },
+	{ Id = "boss", World = 1, Style = "boss", Name = "Boss Chair", Price = 600, Speed = 23, Jump = 53, Coins = 1.5 },
+	{ Id = "gamer", World = 1, Style = "gamer", Name = "Gaming Chair", Price = 6000, Speed = 27, Jump = 56, Coins = 2,
 		DoubleJump = true },
-	{ Id = "turbo", World = 1, Style = "turbo", Name = "Турбо-кресло", Price = 25000, Speed = 31, Jump = 59, Coins = 3,
+	{ Id = "turbo", World = 1, Style = "turbo", Name = "Turbo Chair", Price = 25000, Speed = 31, Jump = 59, Coins = 3,
 		DoubleJump = true, Dash = true },
-	{ Id = "gold", World = 1, Style = "gold", Name = "Золотой трон", Price = 100000, Speed = 35, Jump = 62, Coins = 4,
+	{ Id = "gold", World = 1, Style = "gold", Name = "Golden Throne", Price = 100000, Speed = 35, Jump = 62, Coins = 4,
 		DoubleJump = true, Dash = true, Shield = 1 },
 	-- за Robux: Best = true значит скорость, прыжок и монеты считаются сами, всегда выше лучшего кресла за монеты
-	{ Id = "comet", World = 1, Style = "comet", Name = "Кресло «Комета»", Price = 0, Pass = "comet", Best = true,
+	{ Id = "comet", World = 1, Style = "comet", Name = "Comet Chair", Price = 0, Pass = "comet", Best = true,
 		DoubleJump = true, Dash = true, DashCooldown = 2, Shield = 2 },
 }
 do
@@ -117,7 +123,7 @@ do
 			c.Speed, c.Jump, c.Coins = speed + 3, jump + 3, coins + 1
 			for _, item in ipairs(ROBUX_SHOP) do
 				if item.Chair == c.Id then
-					item.Text = string.format("Монеты ×%s, двойной прыжок, рывок, щит. Лучшее кресло в игре!", tostring(c.Coins))
+					item.Text = string.format("Coins ×%s, double jump, dash, shield. The best chair in the game!", tostring(c.Coins))
 				end
 			end
 		end
@@ -150,6 +156,7 @@ local rewardRemote = newRemote("ClaimReward") -- "daily" или "gift"
 local skipRemote = newRemote("SkipStage")
 local enterWorldRemote = newRemote("EnterWorld")
 local testBuyRemote = newRemote("TestBuy") -- работает только в Студии
+local languageRemote = newRemote("SetLanguage") -- "ru" или "en", выбор в настройках
 
 local shopFolder = Instance.new("Folder")
 shopFolder.Name = "ChairShop"
@@ -266,8 +273,8 @@ local storeOk, store = pcall(function()
 end)
 if not storeOk then
 	warn("Сохранение недоступно: " .. tostring(store)
-		.. ". Игра работает, но прогресс не запоминается. Опубликуйте игру (File > Publish to Roblox)"
-		.. " и включите Game Settings > Security > Enable Studio Access to API Services.")
+		.. ". Игра работает, но прогресс не запоминается. Опубликуйте игру (File > Publish)"
+		.. " и включите File > Experience Settings > Security > Enable Studio Access to API Services.")
 	store = nil
 end
 local recordsOk, recordsStore = pcall(function()
@@ -303,8 +310,10 @@ local function formatTime(t)
 	return string.format("%d:%05.2f", math.floor(t / 60), t % 60)
 end
 
-local function notify(player, text, kind)
-	notifyRemote:FireClient(player, text, kind or "good")
+-- Сообщение игроку: готовая фраза или { "фраза с %d и %s", значения... }.
+-- Пишем по-английски, на русский переводит клиент (таблица RU в начале ChairObbyClient)
+local function notify(player, message, kind)
+	notifyRemote:FireClient(player, message, kind or "good")
 end
 
 local function hasPass(player, key)
@@ -392,11 +401,12 @@ local function refresh(player)
 	player:SetAttribute("BestTime", d.BestTime)
 	player:SetAttribute("OwnedChairs", ownedString(player, d))
 	player:SetAttribute("HasX2", hasPass(player, "x2coins"))
+	player:SetAttribute("Language", d.Language) -- nil, пока игрок не выбирал язык сам
 	player:SetAttribute("EquippedChair", currentChair(player, d).Id)
 	local ls = player:FindFirstChild("leaderstats")
 	if ls then
-		ls["Этап"].Value = d.Stage
-		ls["Кубки"].Value = d.Wins
+		ls["Stage"].Value = d.Stage
+		ls["Wins"].Value = d.Wins
 	end
 end
 
@@ -664,7 +674,7 @@ function CHAIR_STYLES.boss(k)
 	text.TextScaled = true
 	text.Font = Enum.Font.GothamBlack
 	text.TextColor3 = rgb(90, 45, 15)
-	text.Text = "БОСС"
+	text.Text = "BOSS"
 	text.Parent = gui
 end
 
@@ -895,20 +905,20 @@ local function nameOf(userId)
 		nameCache[userId] = name
 		return name
 	end
-	return "Игрок " .. userId
+	return "Player " .. userId
 end
 
 local function refreshBoard()
 	if not boardText then return end
 	if not recordsStore then
-		boardText.Text = "Рекорды появятся после публикации игры"
+		boardText.Text = "Records will appear once the game is published"
 		return
 	end
 	local ok, pages = pcall(function()
 		return recordsStore:GetSortedAsync(true, 10) -- true: меньшее время выше
 	end)
 	if not ok then
-		boardText.Text = "Не удалось загрузить рекорды, попробуем позже"
+		boardText.Text = "Could not load the records, trying again soon"
 		return
 	end
 	local lines = {}
@@ -917,7 +927,7 @@ local function refreshBoard()
 		local name = userId and nameOf(userId) or "?"
 		table.insert(lines, string.format("%d.  %s  —  %s", rank, name, formatTime(entry.value / 100)))
 	end
-	boardText.Text = #lines > 0 and table.concat(lines, "\n") or "Пока никто не доехал до финиша. Будь первым!"
+	boardText.Text = #lines > 0 and table.concat(lines, "\n") or "Nobody has finished yet. Be the first!"
 end
 
 local function submitRecord(player, t)
@@ -956,36 +966,29 @@ local function enterWorld(player, worldId)
 		local now = os.clock()
 		if not lastDoorMsg[player] or now - lastDoorMsg[player] > 3 then
 			lastDoorMsg[player] = now
-			notify(player, string.format("Мир %d «%s» скоро откроется!", worldId, world.Name), "bad")
+			notify(player, { "World %d «%s» opens soon!", worldId, world.Name }, "bad")
 		end
 		return
 	end
 	setLocation(player, worldId)
 	teleport(player)
 	if d.Stage > 0 then
-		notify(player, string.format("Продолжаем с чекпоинта %d", d.Stage), "good")
+		notify(player, { "Continuing from checkpoint %d", d.Stage }, "good")
 	end
 end
 
--- Выдать награду и вернуть текст вида «+50 монет»
+-- Выдать награду и вернуть сообщение вида «+50 coins»
 local function giveReward(d, reward)
-	local parts = {}
+	local parts: { any } = {}
 	if (reward.Coins or 0) > 0 then
 		d.Coins += reward.Coins
-		table.insert(parts, "+" .. fmt(reward.Coins) .. " монет")
+		table.insert(parts, { "+%s coins", fmt(reward.Coins) })
 	end
 	if (reward.Skips or 0) > 0 then
 		d.Skips += reward.Skips
-		local n = reward.Skips -- склонение: 1 пропуск, 2 пропуска, 5 пропусков
-		local word = "пропусков"
-		if n % 10 == 1 and n % 100 ~= 11 then
-			word = "пропуск"
-		elseif n % 10 >= 2 and n % 10 <= 4 and (n % 100 < 12 or n % 100 > 14) then
-			word = "пропуска"
-		end
-		table.insert(parts, "+" .. n .. " " .. word)
+		table.insert(parts, { reward.Skips == 1 and "+%d skip" or "+%d skips", reward.Skips })
 	end
-	return table.concat(parts, "  и  ")
+	return #parts == 2 and { "%s  and  %s", parts[1], parts[2] } or parts[1] or ""
 end
 
 local function claimDaily(player)
@@ -995,7 +998,7 @@ local function claimDaily(player)
 	d.DailyLast = today()
 	local text = giveReward(d, DAILY_REWARDS[d.DailyDay])
 	refresh(player)
-	notify(player, string.format("День %d:  %s", d.DailyDay, text), "good")
+	notify(player, { "Day %d:  %s", d.DailyDay, text }, "good")
 end
 
 local function claimGift(player)
@@ -1007,7 +1010,7 @@ local function claimGift(player)
 	d.GiftClaimed += 1
 	local text = giveReward(d, gift)
 	refresh(player)
-	notify(player, "Подарок:  " .. text, "good")
+	notify(player, { "Gift:  %s", text }, "good")
 end
 
 -- Пропуск этапа: переносит на следующий чекпоинт без монет и без зачёта времени
@@ -1015,11 +1018,11 @@ local function skipStage(player)
 	local d = profiles[player]
 	if not d then return end
 	if (location[player] or 0) == 0 then
-		notify(player, "Пропуск работает только на трассе", "bad")
+		notify(player, "Skips only work on the track", "bad")
 	elseif d.Stage >= TOTAL_STAGES - 1 then
-		notify(player, "Последний этап надо пройти самому!", "bad")
+		notify(player, "You have to beat the last stage yourself!", "bad")
 	elseif d.Skips <= 0 then
-		notify(player, "Пропуски закончились", "bad")
+		notify(player, "You are out of skips", "bad")
 	else
 		d.Skips -= 1
 		d.Stage += 1
@@ -1027,7 +1030,7 @@ local function skipStage(player)
 		player:SetAttribute("RunStart", nil)
 		refresh(player)
 		teleport(player)
-		notify(player, string.format("Этап %d пропущен. Время не в зачёт", d.Stage), "good")
+		notify(player, { "Stage %d skipped. This run is not timed", d.Stage }, "good")
 	end
 end
 
@@ -1048,11 +1051,11 @@ local function onCheckpoint(player, i)
 	if i < TOTAL_STAGES and i % CONFIG.ZoneLength == 0 then
 		reward += earn(player, d, CONFIG.ZoneReward)
 		refresh(player)
-		notify(player, string.format("Зона %d пройдена!   +%d монет", i // CONFIG.ZoneLength, reward), "good")
+		notify(player, { "Zone %d complete!   +%s coins", i // CONFIG.ZoneLength, fmt(reward) }, "good")
 		return
 	elseif i < TOTAL_STAGES then
 		refresh(player)
-		notify(player, string.format("Чекпоинт %d/%d   +%d монет", i, TOTAL_STAGES, reward), "good")
+		notify(player, { "Checkpoint %d/%d   +%s coins", i, TOTAL_STAGES, fmt(reward) }, "good")
 		return
 	end
 
@@ -1060,7 +1063,7 @@ local function onCheckpoint(player, i)
 	d.Wins += 1
 	local isFirst = d.Wins == 1
 	local total = reward + earn(player, d, CONFIG.FinishReward + (isFirst and CONFIG.FirstFinishBonus or 0))
-	local praise = isFirst and "ПЕРВОЕ ПРОХОЖДЕНИЕ!  " or ""
+	local praise = isFirst and "FIRST TIME!  " or ""
 	local started = runStart[player]
 	runStart[player] = nil
 	player:SetAttribute("RunStart", nil)
@@ -1074,11 +1077,11 @@ local function onCheckpoint(player, i)
 			submitRecord(player, t)
 		end
 		if isRecord and not isFirst then
-			praise = "НОВЫЙ РЕКОРД!  "
+			praise = "NEW RECORD!  "
 		end
-		msg = string.format("ФИНИШ! %s\n%s+%s монет", formatTime(t), praise, fmt(total))
+		msg = { "FINISH! %s\n%s+%s coins", formatTime(t), praise, fmt(total) }
 	else
-		msg = string.format("ФИНИШ!\n%s+%s монет", praise, fmt(total))
+		msg = { "FINISH!\n%s+%s coins", praise, fmt(total) }
 	end
 	refresh(player)
 	notify(player, msg, "finish")
@@ -1455,8 +1458,8 @@ for i, world in ipairs(WORLDS) do
 	doorText.Font = Enum.Font.GothamBlack
 	doorText.TextColor3 = WHITE
 	doorText.TextStrokeTransparency = 0
-	doorText.Text = world.Ready and string.format("МИР %d\n%s", i, string.upper(world.Name))
-		or string.format("МИР %d\n%s\nСКОРО", i, string.upper(world.Name))
+	doorText.Text = world.Ready and string.format("WORLD %d\n%s", i, string.upper(world.Name))
+		or string.format("WORLD %d\n%s\nSOON", i, string.upper(world.Name))
 	doorText.Parent = doorGui
 
 	if not world.Ready then
@@ -1495,7 +1498,7 @@ local titleSign = newPart({
 	Transparency = 1,
 	CanCollide = false,
 }, lobby)
-sign(titleSign, Enum.NormalId.Left, "ОББИ НА ОФИСНОМ КРЕСЛЕ", Color3.fromRGB(255, 220, 60))
+sign(titleSign, Enum.NormalId.Left, "OFFICE CHAIR OBBY", Color3.fromRGB(255, 220, 60))
 
 -- Зелёная дорожка от точки появления к двери Мира 1
 newPart({
@@ -1532,7 +1535,7 @@ local shopSign = newPart({
 	Color = Color3.fromRGB(130, 80, 220),
 	Material = Enum.Material.SmoothPlastic,
 }, lobby)
-sign(shopSign, Enum.NormalId.Back, "МАГАЗИН КРЕСЕЛ", COLORS.gold)
+sign(shopSign, Enum.NormalId.Back, "CHAIR SHOP", COLORS.gold)
 
 for i, def in ipairs(CHAIRS) do
 	local x = lobbyCX + (i - (#CHAIRS + 1) / 2) * 16
@@ -1560,12 +1563,12 @@ for i, def in ipairs(CHAIRS) do
 	chair.Name = "Display_" .. def.Id
 	chair.Parent = lobby
 
-	local priceText = def.Pass and "Эксклюзив" or def.Price == 0 and "Бесплатно" or (fmt(def.Price) .. " монет")
-	label(pedestal, string.format("%s\n%s\nМонеты ×%s", def.Name, priceText, tostring(def.Coins)),
+	local priceText = def.Pass and "Exclusive" or def.Price == 0 and "Free" or (fmt(def.Price) .. " coins")
+	label(pedestal, string.format("%s\n%s\nCoins ×%s", def.Name, priceText, tostring(def.Coins)),
 		(def.Price == 0 and not def.Pass) and WHITE or COLORS.gold, 10.5, 9, 3.5)
 
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Открыть магазин"
+	prompt.ActionText = "Open shop"
 	prompt.ObjectText = def.Name
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 12
@@ -1599,7 +1602,7 @@ do
 	title.TextScaled = true
 	title.Font = Enum.Font.GothamBlack
 	title.TextColor3 = COLORS.gold
-	title.Text = "ЛУЧШЕЕ ВРЕМЯ · МИР 1"
+	title.Text = "BEST TIME · WORLD 1"
 	title.Parent = gui
 	boardText = Instance.new("TextLabel")
 	boardText.Size = UDim2.fromScale(0.9, 0.78)
@@ -1610,7 +1613,8 @@ do
 	boardText.TextColor3 = WHITE
 	boardText.TextXAlignment = Enum.TextXAlignment.Left
 	boardText.TextYAlignment = Enum.TextYAlignment.Top
-	boardText.Text = "Загрузка..."
+	boardText.AutoLocalize = false -- здесь имена игроков, их переводить нельзя
+	boardText.Text = "Loading..."
 	boardText.Parent = gui
 end
 
@@ -1712,7 +1716,7 @@ local function whiteboard(pos)
 	t.TextScaled = true
 	t.Font = Enum.Font.GothamBold
 	t.TextColor3 = Color3.fromRGB(40, 80, 200)
-	t.Text = "ЗАДАЧА НА СЕГОДНЯ:\nдоехать до финиша\nна кресле!"
+	t.Text = "TODAY'S TASK:\nroll to the finish\non a chair!"
 	t.Parent = gui
 end
 
@@ -1741,23 +1745,23 @@ local buildingStage = 1
 
 -- Трасса делится на зоны по ZoneLength этапов. У каждой зоны своё название и свои цвета пола
 local ZONES = {
-	{ Name = "РЕСЕПШН", Color = Color3.fromRGB(60, 200, 90), Themes = {
+	{ Name = "RECEPTION", Color = Color3.fromRGB(60, 200, 90), Themes = {
 		{ floor = Color3.fromRGB(120, 195, 255), trim = Color3.fromRGB(40, 115, 230) },  -- голубой
 		{ floor = Color3.fromRGB(130, 230, 170), trim = Color3.fromRGB(30, 160, 95) },   -- мятный
 	} },
-	{ Name = "ОПЕНСПЕЙС", Color = Color3.fromRGB(255, 150, 40), Themes = {
+	{ Name = "OPEN OFFICE", Color = Color3.fromRGB(255, 150, 40), Themes = {
 		{ floor = Color3.fromRGB(255, 232, 125), trim = Color3.fromRGB(225, 160, 15) },  -- лимонный
 		{ floor = Color3.fromRGB(255, 195, 145), trim = Color3.fromRGB(240, 115, 45) },  -- персиковый
 	} },
-	{ Name = "СКЛАД", Color = Color3.fromRGB(190, 110, 50), Themes = {
+	{ Name = "WAREHOUSE", Color = Color3.fromRGB(190, 110, 50), Themes = {
 		{ floor = Color3.fromRGB(225, 180, 125), trim = Color3.fromRGB(150, 90, 40) },   -- картонный
 		{ floor = Color3.fromRGB(170, 205, 215), trim = Color3.fromRGB(65, 120, 145) },  -- стальной
 	} },
-	{ Name = "СЕРВЕРНАЯ", Color = Color3.fromRGB(0, 170, 220), Themes = {
+	{ Name = "SERVER ROOM", Color = Color3.fromRGB(0, 170, 220), Themes = {
 		{ floor = Color3.fromRGB(62, 72, 128), trim = Color3.fromRGB(0, 225, 255) },     -- тёмно-синий с неоном
 		{ floor = Color3.fromRGB(84, 62, 138), trim = Color3.fromRGB(190, 100, 255) },   -- тёмно-фиолетовый с неоном
 	} },
-	{ Name = "КРЫША", Color = Color3.fromRGB(235, 80, 150), Themes = {
+	{ Name = "ROOFTOP", Color = Color3.fromRGB(235, 80, 150), Themes = {
 		{ floor = Color3.fromRGB(255, 175, 210), trim = Color3.fromRGB(230, 75, 140) },  -- розовый закат
 		{ floor = Color3.fromRGB(195, 170, 255), trim = Color3.fromRGB(120, 75, 220) },  -- лавандовый
 	} },
@@ -2504,7 +2508,7 @@ local function checkpointPad(i, isFinish)
 			end
 		end
 		-- круглые ворота «ФИНИШ» с конфетти
-		local finishGate, radius = gate(px, cy, Color3.fromRGB(240, 70, 110), "ФИНИШ", Color3.fromRGB(255, 235, 120))
+		local finishGate, radius = gate(px, cy, Color3.fromRGB(240, 70, 110), "FINISH", Color3.fromRGB(255, 235, 120))
 		local confettiSource = newPart({
 			Name = "ConfettiSource",
 			Size = Vector3.new(1, 1, 2 * radius),
@@ -2526,7 +2530,7 @@ local function checkpointPad(i, isFinish)
 
 	local zone = ZONES[i // CONFIG.ZoneLength + 1]
 	if not isFinish and i % CONFIG.ZoneLength == 0 and zone then
-		gate(px, cy, zone.Color, string.format("ЗОНА %d · %s", i // CONFIG.ZoneLength + 1, zone.Name), Color3.new(1, 1, 1))
+		gate(px, cy, zone.Color, string.format("ZONE %d · %s", i // CONFIG.ZoneLength + 1, zone.Name), Color3.new(1, 1, 1))
 	end
 
 	-- высокий, чтобы двойной прыжок и рывок не перенесли игрока через чекпоинт
@@ -2567,7 +2571,7 @@ local function checkpointPad(i, isFinish)
 		}, decor)
 		-- номер напечатан прямо на флажке с обеих сторон: ничего не висит в воздухе посреди экрана
 		for _, face in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
-			sign(flag, face, isFinish and "ФИНИШ" or tostring(i), Color3.new(1, 1, 1))
+			sign(flag, face, isFinish and "FINISH" or tostring(i), Color3.new(1, 1, 1))
 		end
 	end
 	return pad
@@ -2583,7 +2587,7 @@ startPad = newPart({
 })
 
 -- круглые ворота «СТАРТ»
-gate(0, 0, COLORS.checkpoint, "МИР 1 · ОФИС · СТАРТ", Color3.new(1, 1, 1))
+gate(0, 0, COLORS.checkpoint, "WORLD 1 · OFFICE · START", Color3.new(1, 1, 1))
 
 local startTrigger = newPart({
 	Name = "StartTrigger",
@@ -2702,7 +2706,7 @@ GIANTS[2] = function(m, c)
 end
 
 -- стикеры с надписями
-local NOTE_TEXTS = { "НЕ ПАДАЙ!", "ВПЕРЁД!", "ТЫ СМОЖЕШЬ!", "ПОЧТИ!" }
+local NOTE_TEXTS = { "DON'T FALL!", "GO GO GO!", "YOU CAN DO IT!", "ALMOST THERE!" }
 local noteCount = 0
 GIANTS[3] = function(m, c)
 	noteCount += 1
@@ -2854,10 +2858,10 @@ local function onJoin(player)
 	local ls = Instance.new("Folder")
 	ls.Name = "leaderstats"
 	local stageValue = Instance.new("IntValue")
-	stageValue.Name = "Этап"
+	stageValue.Name = "Stage"
 	stageValue.Parent = ls
 	local winsValue = Instance.new("IntValue")
-	winsValue.Name = "Кубки"
+	winsValue.Name = "Wins"
 	winsValue.Parent = ls
 	ls.Parent = player
 
@@ -2897,6 +2901,9 @@ local function onJoin(player)
 	end
 	if type(data.Receipts) ~= "table" then
 		data.Receipts = {} -- номера уже выданных покупок
+	end
+	if data.Language ~= "ru" and data.Language ~= "en" then
+		data.Language = nil
 	end
 	for k, v in pairs(DEFAULT) do
 		if type(data[k]) ~= "number" then
@@ -3004,10 +3011,18 @@ end)
 
 skipRemote.OnServerEvent:Connect(skipStage)
 
+languageRemote.OnServerEvent:Connect(function(player, language)
+	local d = profiles[player]
+	if d and (language == "ru" or language == "en") then
+		d.Language = language
+		player:SetAttribute("Language", language)
+	end
+end)
+
 enterWorldRemote.OnServerEvent:Connect(function(player, worldId)
 	if type(worldId) ~= "number" or not WORLDS[worldId] then return end
 	if profiles[player] and location[player] == worldId then
-		notify(player, "Ты уже в этом мире", "bad")
+		notify(player, "You are already in this world", "bad")
 	elseif WORLDS[worldId].Ready and (location[player] or 0) == 0 then
 		enterWorld(player, worldId)
 	end
@@ -3036,13 +3051,13 @@ local function grantPass(player, item)
 		applyChair(player)
 	end
 	refresh(player)
-	notify(player, "Куплено:  " .. item.Name, "good")
+	notify(player, { "Purchased:  %s", item.Name }, "good")
 end
 
 local function grantProduct(player, item)
 	local text = giveReward(profiles[player], item)
 	refresh(player)
-	notify(player, "Куплено:  " .. text, "good")
+	notify(player, { "Purchased:  %s", text }, "good")
 end
 
 -- Roblox вызывает эту функцию после оплаты и повторяет, пока не ответим «выдано».
@@ -3104,7 +3119,7 @@ chairRemote.OnServerEvent:Connect(function(player, action, id)
 	if action == "buy" then
 		if def.Pass or d.Owned[id] then return end
 		if d.Coins < def.Price then
-			notify(player, "Не хватает монет:  ещё " .. fmt(def.Price - d.Coins), "bad")
+			notify(player, { "Not enough coins:  %s more", fmt(def.Price - d.Coins) }, "bad")
 			return
 		end
 		d.Coins -= def.Price
@@ -3112,7 +3127,7 @@ chairRemote.OnServerEvent:Connect(function(player, action, id)
 		d.Equipped = id
 		applyChair(player)
 		refresh(player)
-		notify(player, "Куплено: " .. def.Name, "good")
+		notify(player, { "Purchased:  %s", def.Name }, "good")
 	elseif action == "equip" then
 		if not ownsChair(player, d, def) or d.Equipped == id then return end
 		d.Equipped = id
