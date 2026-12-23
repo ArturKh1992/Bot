@@ -75,7 +75,7 @@ local GIFTS = {
 local ROBUX_SHOP: { any } = {
 	{ Key = "x2coins", Kind = "pass", Id = 2129827820, Price = 199, Name = "Coins ×2",
 		Text = "Double coins for stages and finishes, forever" },
-	{ Key = "comet", Kind = "pass", Id = 2132299709, Price = 349, Name = "Comet Chair", Chair = "comet",
+	{ Key = "comet", Kind = "pass", Id = 2132299709, Price = 799, Name = "Comet Chair", Chair = "comet",
 		Text = "" }, -- описание составляется само из умений кресла
 	{ Key = "skip1", Kind = "product", Id = 3750608626, Price = 15, Name = "1 skip", Skips = 1 },
 	{ Key = "skip5", Kind = "product", Id = 3750610963, Price = 59, Name = "5 skips", Skips = 5 },
