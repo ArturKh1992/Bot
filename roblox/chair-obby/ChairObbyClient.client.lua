@@ -144,7 +144,7 @@ local RU: { [string]: any } = {
 	["Double jump: press jump again in the air"] = "Двойной прыжок: нажми прыжок ещё раз в воздухе",
 	["Dash: tap the lightning bolt"] = "Рывок: жми на молнию",
 	["Dash: press Q"] = "Рывок: клавиша Q",
-	["The shield blocks a hit and recharges at checkpoints"] = "Щит простит удар и зарядится на чекпоинте",
+	["The shield blocks a hit and recharges in %d seconds"] = "Щит простит удар и зарядится за %d секунд",
 	["Press again to skip this stage"] = "Нажми ещё раз, чтобы пропустить этап",
 	["No skips left. Look for them in gifts!"] = "Пропусков нет. Ищи их в подарках!",
 	["No music added yet"] = "Музыка ещё не добавлена",
@@ -1343,7 +1343,7 @@ for _, cfg in ipairs(shopFolder:GetChildren()) do
 		DoubleJump = cfg:GetAttribute("DoubleJump") == true,
 		Dash = cfg:GetAttribute("Dash") == true,
 		DashCooldown = cfg:GetAttribute("DashCooldown") or 4,
-		Shield = cfg:GetAttribute("Shield") or 0,
+		Shield = cfg:GetAttribute("Shield") or 0, ShieldCooldown = cfg:GetAttribute("ShieldCooldown") or 30,
 	})
 end
 table.sort(chairDefs, function(a, b)
@@ -2195,8 +2195,16 @@ end)
 local hitbox = nil
 local floorOffset = 3 -- от центра персонажа до пола
 local respawning = false
-local shieldLeft = 0          -- сколько ударов ещё простит щит
-local invulnerableUntil = 0   -- после удара щит держит полторы секунды
+-- Щит. Заряды возвращаются только со временем: ни чекпоинт, ни возврат, ни смена кресла их не дают
+local shield = {
+	hold = 1,      -- столько секунд после удара ничего не страшно, чтобы успеть отъехать
+	safeUntil = 0, -- до какого времени это действует
+	spent = 0,     -- сколько зарядов потрачено
+	backAt = 0,    -- когда вернётся следующий
+}
+function shield.left() -- сколько ударов ещё простит
+	return math.max(0, myChair().Shield - shield.spent)
+end
 local onShieldHit = nil       -- что показать, когда щит сработал (задаётся в разделе УМЕНИЯ)
 local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Include
@@ -2222,7 +2230,6 @@ local function respawn()
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
 	flash()
-	shieldLeft = myChair().Shield
 	task.delay(0.4, function()
 		respawning = false
 	end)
@@ -2244,12 +2251,15 @@ RunService.Heartbeat:Connect(function()
 	end
 
 	-- задел препятствие
-	if hitbox and hitbox.Parent and os.clock() > invulnerableUntil then
+	if hitbox and hitbox.Parent and os.clock() > shield.safeUntil then
 		for _, p in ipairs(Workspace:GetPartsInPart(hitbox, overlap)) do
 			if hazardActive[p] ~= false then
-				if shieldLeft > 0 then
-					shieldLeft -= 1
-					invulnerableUntil = os.clock() + 1.5
+				if shield.left() > 0 then
+					if shield.spent == 0 then
+						shield.backAt = os.clock() + myChair().ShieldCooldown
+					end
+					shield.spent += 1
+					shield.safeUntil = os.clock() + shield.hold
 					if onShieldHit then
 						onShieldHit()
 					end
@@ -2354,7 +2364,7 @@ do
 		return cover, label(cover, { Size = UDim2.fromScale(1, 1), Font = FONT_NUM, TextSize = 40, ZIndex = 8 }, 3.5)
 	end
 	local dashCover, dashText = cooldownCover(dashUI)
-	local shieldCover = cooldownCover(shieldUI)
+	local shieldCover, shieldText = cooldownCover(shieldUI)
 	local shieldCount = label(shieldUI.icon, {
 		AnchorPoint = CENTER, Position = UDim2.fromScale(0.88, 0.82), Size = UDim2.fromOffset(50, 34), Font = FONT_NUM, TextSize = 34,
 		TextColor3 = rgb(190, 255, 110), ZIndex = 6,
@@ -2478,7 +2488,7 @@ do
 		pop(shieldUI.scale)
 		local bubble = Instance.new("ForceField")
 		bubble.Parent = char
-		task.delay(1.5, function()
+		task.delay(shield.hold, function()
 			bubble:Destroy()
 		end)
 	end
@@ -2487,11 +2497,10 @@ do
 	local hinted = {}
 	local function onEquip()
 		local def = myChair()
-		shieldLeft = def.Shield
 		local hints = {
 			{ def.DoubleJump, "Double jump: press jump again in the air" },
 			{ def.Dash, touch and "Dash: tap the lightning bolt" or "Dash: press Q" },
-			{ def.Shield > 0, "The shield blocks a hit and recharges at checkpoints" },
+			{ def.Shield > 0, { "The shield blocks a hit and recharges in %d seconds", def.ShieldCooldown } },
 		}
 		task.spawn(function()
 			for i, hint in ipairs(hints) do
@@ -2504,9 +2513,6 @@ do
 		end)
 	end
 	player:GetAttributeChangedSignal("EquippedChair"):Connect(onEquip)
-	player:GetAttributeChangedSignal("Stage"):Connect(function()
-		shieldLeft = myChair().Shield
-	end)
 	onEquip()
 
 	local baseFov = camera.FieldOfView
@@ -2522,8 +2528,14 @@ do
 		if wait > 0 then
 			dashText.Text = tostring(math.ceil(wait))
 		end
-		shieldCover.Visible = shieldLeft <= 0
-		shieldCount.Text = shieldLeft > 0 and "x" .. shieldLeft or ""
+		if shield.spent > 0 and now >= shield.backAt then
+			shield.spent -= 1
+			shield.backAt = now + def.ShieldCooldown
+		end
+		local left = shield.left()
+		shieldCover.Visible = left <= 0
+		shieldText.Text = tostring(math.max(1, math.ceil(shield.backAt - now)))
+		shieldCount.Text = left > 0 and "x" .. left or ""
 
 		local hum, hrp = body()
 		if not hum then return end

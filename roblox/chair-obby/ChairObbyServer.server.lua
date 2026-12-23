@@ -97,7 +97,7 @@ local WORLDS = {
 -- Кресла. World — мир, в разделе которого кресло продаётся; Style — как выглядит (функция в CHAIR_STYLES).
 -- Speed и Jump — скорость и прыжок, Coins — во сколько раз больше монет за этапы и финиш.
 -- DoubleJump — второй прыжок в воздухе, Dash — рывок вперёд (DashCooldown — перезарядка в секундах, обычно 4),
--- Shield — сколько ударов прощает на каждом этапе.
+-- Shield — сколько ударов щит прощает подряд (ShieldCooldown — за сколько секунд возвращается один заряд, обычно 30).
 local CHAIRS: { any } = {
 	{ Id = "basic", World = 1, Style = "basic", Name = "Basic Chair", Price = 0, Speed = 20, Jump = 50, Coins = 1 },
 	{ Id = "boss", World = 1, Style = "boss", Name = "Boss Chair", Price = 600, Speed = 23, Jump = 53, Coins = 1.5 },
@@ -109,7 +109,7 @@ local CHAIRS: { any } = {
 		DoubleJump = true, Dash = true, Shield = 1 },
 	-- за Robux: Best = true значит скорость, прыжок и монеты считаются сами, всегда выше лучшего кресла за монеты
 	{ Id = "comet", World = 1, Style = "comet", Name = "Comet Chair", Price = 0, Pass = "comet", Best = true,
-		DoubleJump = true, Dash = true, DashCooldown = 2, Shield = 2 },
+		DoubleJump = true, Dash = true, DashCooldown = 2, Shield = 2, ShieldCooldown = 20 },
 }
 do
 	local speed, jump, coins = 0, 0, 0
@@ -175,6 +175,7 @@ for _, c in ipairs(CHAIRS) do
 	cfg:SetAttribute("Dash", c.Dash == true)
 	cfg:SetAttribute("DashCooldown", c.DashCooldown or 4)
 	cfg:SetAttribute("Shield", c.Shield or 0)
+	cfg:SetAttribute("ShieldCooldown", c.ShieldCooldown or 30)
 	cfg.Parent = shopFolder
 end
 shopFolder.Parent = ReplicatedStorage
