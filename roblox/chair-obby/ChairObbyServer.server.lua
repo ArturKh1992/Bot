@@ -107,23 +107,24 @@ local CHAIRS: { any } = {
 		DoubleJump = true, Dash = true },
 	{ Id = "gold", World = 1, Style = "gold", Name = "Golden Throne", Price = 100000, Speed = 35, Jump = 62, Coins = 4,
 		DoubleJump = true, Dash = true, Shield = 1 },
-	-- за Robux: Best = true значит скорость, прыжок и монеты считаются сами, всегда выше лучшего кресла за монеты
+	-- за Robux: Best = true значит скорость, прыжок и монеты считаются сами, чуть выше лучшего кресла за монеты
+	-- в ТОМ ЖЕ мире. В каждом мире своё сильнейшее кресло: в новом мире кресла могут быть лучше «Кометы»
 	{ Id = "comet", World = 1, Style = "comet", Name = "Comet Chair", Price = 0, Pass = "comet", Best = true,
 		DoubleJump = true, Dash = true, DashCooldown = 2, Shield = 2, ShieldCooldown = 20 },
 }
 do
-	local speed, jump, coins = 0, 0, 0
-	for _, c in ipairs(CHAIRS) do
-		if not c.Best and WORLDS[c.World].Ready then
-			speed, jump, coins = math.max(speed, c.Speed), math.max(jump, c.Jump), math.max(coins, c.Coins)
-		end
-	end
 	for _, c in ipairs(CHAIRS) do
 		if c.Best then
+			local speed, jump, coins = 0, 0, 0
+			for _, other in ipairs(CHAIRS) do
+				if not other.Best and other.World == c.World then
+					speed, jump, coins = math.max(speed, other.Speed), math.max(jump, other.Jump), math.max(coins, other.Coins)
+				end
+			end
 			c.Speed, c.Jump, c.Coins = speed + 3, jump + 3, coins + 1
 			for _, item in ipairs(ROBUX_SHOP) do
 				if item.Chair == c.Id then
-					item.Text = string.format("Coins ×%s, double jump, dash, shield. The best chair in the game!", tostring(c.Coins))
+					item.Text = string.format("Coins ×%s, double jump, dash, shield. The best chair in World %d!", tostring(c.Coins), c.World)
 				end
 			end
 		end

@@ -106,7 +106,7 @@ local RU: { [string]: any } = {
 
 	-- Товары за Robux
 	["Double coins for stages and finishes, forever"] = "Навсегда вдвое больше монет за этапы и финиш",
-	["Coins ×%s, double jump, dash, shield. The best chair in the game!"] = "Монеты ×%s, двойной прыжок, рывок, щит. Лучшее кресло в игре!",
+	["Coins ×%s, double jump, dash, shield. The best chair in World %s!"] = "Монеты ×%s, двойной прыжок, рывок, щит. Лучшее кресло мира %s!",
 	["1 skip"] = "1 пропуск",
 	["5 skips"] = "5 пропусков",
 	["Handful of coins"] = "Горсть монет",
