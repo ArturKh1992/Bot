@@ -17,15 +17,11 @@ end
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
-local chairRemote = remotes:WaitForChild("ChairAction")
-local notifyRemote = remotes:WaitForChild("Notify")
-local goLobbyRemote = remotes:WaitForChild("GoLobby")
-local openShopRemote = remotes:WaitForChild("OpenShop")
-local rewardRemote = remotes:WaitForChild("ClaimReward")
-local skipRemote = remotes:WaitForChild("SkipStage")
-local enterWorldRemote = remotes:WaitForChild("EnterWorld")
-local testBuyRemote = remotes:WaitForChild("TestBuy")
-local languageRemote = remotes:WaitForChild("SetLanguage")
+local net = {} -- связь с сервером
+for _, name in ipairs({ "ChairAction", "Notify", "GoLobby", "OpenShop", "ClaimReward", "SkipStage", "EnterWorld", "TestBuy", "SetLanguage",
+	"TakeCoin", "ReplayZone" }) do
+	net[name] = remotes:WaitForChild(name)
+end
 local shopFolder = ReplicatedStorage:WaitForChild("ChairShop")
 local course = Workspace:WaitForChild("Course")
 local hazardsFolder = course:WaitForChild("Hazards")
@@ -39,7 +35,6 @@ local TOTAL = course:GetAttribute("TotalStages") or #checkpointsFolder:GetChildr
 local ZONE_LENGTH = course:GetAttribute("ZoneLength") or 10
 
 local SETTINGS = {
-	FallDepth = 30,     -- насколько ниже чекпоинта надо упасть, чтобы вернуться на него
 	HitboxBottom = 0.5, -- нижний край «зоны поражения» над полом (колёсики не считаются)
 	HitboxTop = 2.2,    -- верхний край относительно центра персонажа
 }
@@ -114,6 +109,21 @@ local RU: { [string]: any } = {
 	["Chest of coins"] = "Сундук монет",
 	["Owned"] = "Куплено",
 	["Studio test mode: items are free until they have an ID"] = "Режим проверки в Студии: покупки бесплатные, пока у товаров нет ID",
+
+	-- Ворота зон
+	["Gate locked"] = "Ворота закрыты",
+	["Zone %d opens with the %s or better"] = "Для зоны %d нужно: «%s» или сильнее",
+	["Buy for %s coins"] = "Купить за %s монет",
+	["%s coins to go"] = "Не хватает %s монет",
+	["Replay zone %d for coins"] = "Пройти зону %d ещё раз",
+	["%s: opens every zone  ·  R$ %s"] = "%s: все зоны  ·  R$ %s",
+	["Zone %d is open. Go!"] = "Зона %d открыта. Вперёд!",
+	["Zone %d again: collect more coins!"] = "Снова зона %d: собирай монеты!",
+	["You are on the %s now: this zone needs it"] = "Ты пересел: %s. Без него эту зону не пройти",
+	["This zone needs the %s or better"] = "Для этой зоны нужно: %s или сильнее",
+	["Opens zone %d"] = "Откроет зону %d",
+	["Opens all zones"] = "Откроет все зоны",
+	["YOU NEED:"] = "НУЖНО:",
 
 	-- Награды и подарки
 	["Day %s"] = "День %s",
@@ -194,6 +204,18 @@ local RU: { [string]: any } = {
 	["GO GO GO!"] = "ВПЕРЁД!",
 	["YOU CAN DO IT!"] = "ТЫ СМОЖЕШЬ!",
 	["ALMOST THERE!"] = "ПОЧТИ!",
+	["PICK A DOOR!"] = "УГАДАЙ ДВЕРЬ!",
+	["FULL SPEED!"] = "РАЗГОНЯЙСЯ!",
+	["DON'T STOP!"] = "НЕ СТОЙ!",
+	["RUN!"] = "УДИРАЙ!",
+	["FLY!"] = "ЛЕТИ!",
+	["DOUBLE JUMP!"] = "ДВОЙНОЙ ПРЫЖОК!",
+	["CLIMB UP!"] = "ЛЕЗЬ НАВЕРХ!",
+	["DASH IN THE AIR!"] = "РЫВОК В ВОЗДУХЕ!",
+	["DASH TO THE GATE!"] = "РЫВОК К ВОРОТАМ!",
+	["REMEMBER THE CODE!"] = "ЗАПОМНИ КОД!",
+	["SHIELD ON!"] = "ВКЛЮЧАЙ ЩИТ!",
+	["LAST STAGE!"] = "ПОСЛЕДНИЙ ЭТАП!",
 	["TODAY'S TASK:"] = "ЗАДАЧА НА СЕГОДНЯ:",
 	["roll to the finish"] = "доехать до финиша",
 	["on a chair!"] = "на кресле!",
@@ -284,11 +306,13 @@ end
 local function respawnCFrame(loc, stage)
 	if loc == 0 then
 		local p = lobbySpawn.Position + Vector3.new(0, 4, 0)
-		return CFrame.lookAt(p, p + Vector3.new(1, 0, 0))
+		return CFrame.lookAt(p, p + Vector3.new(1, 0, 0)), p.Y - 30
 	end
 	local pad = (stage > 0 and checkpointsFolder:FindFirstChild("Checkpoint" .. stage)) or startPad
 	local top = pad.Position + Vector3.new(0, pad.Size.Y / 2 + 3.5, 0)
-	return CFrame.lookAt(top, top + Vector3.new(1, 0, 0))
+	-- Exit — куда от этой площадки идёт трасса, FallY — ниже этой высоты игрок считается упавшим
+	return CFrame.lookAt(top, top + CFrame.Angles(0, math.rad(pad:GetAttribute("Exit") or 0), 0) * Vector3.new(1, 0, 0)),
+		pad:GetAttribute("FallY") or (top.Y - 40)
 end
 
 ----------------------------------------------------------------
@@ -1098,7 +1122,7 @@ local function showFinish(message)
 		end)
 	end)
 end
-notifyRemote.OnClientEvent:Connect(function(message, kind)
+net.Notify.OnClientEvent:Connect(function(message, kind)
 	if kind == "finish" then
 		showFinish(message)
 	else
@@ -1290,7 +1314,7 @@ end
 local function buyRobux(item)
 	if not item then return end
 	if item.Test then
-		testBuyRemote:FireServer(item.Key)
+		net.TestBuy:FireServer(item.Key)
 	elseif item.Kind == "pass" then
 		MarketplaceService:PromptGamePassPurchase(player, item.Id)
 	else
@@ -1338,7 +1362,7 @@ for _, cfg in ipairs(shopFolder:GetChildren()) do
 		Jump = cfg:GetAttribute("Jump") or 0,
 		Order = cfg:GetAttribute("Order") or 0,
 		Pass = cfg:GetAttribute("Pass") or "",
-		World = cfg:GetAttribute("World") or 1,
+		World = cfg:GetAttribute("World") or 1, Zone = cfg:GetAttribute("OpensZone") or 0,
 		Coins = cfg:GetAttribute("Coins") or 1,
 		DoubleJump = cfg:GetAttribute("DoubleJump") == true,
 		Dash = cfg:GetAttribute("Dash") == true,
@@ -1475,6 +1499,13 @@ for _, w in ipairs({ shopWindow, chairsWindow }) do
 		}, 2.8)
 		statBar(c, 190, "Speed", def.Speed, maxSpeed, PALETTE.green)
 		statBar(c, 222, "Coins", def.Coins, maxCoins, PALETTE.gold, "x" .. def.Coins)
+		local opens = def.Pass ~= "" and "Opens all zones" or def.Zone > 0 and { "Opens zone %d", def.Zone } or nil
+		if opens then
+			local tag = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.new(1, 0, 0, 22),
+				BackgroundColor3 = INK, BackgroundTransparency = 0.25, ZIndex = 3 }, top)
+			round(tag, 10)
+			setText(label(tag, { Size = UDim2.fromScale(1, 1), TextSize = 13, TextColor3 = rgb(190, 255, 110), ZIndex = 4 }, 0), opens)
+		end
 		if perkRow(c, def, 272, 32) == 0 then
 			label(c, { Position = UDim2.fromOffset(4, 262), Size = UDim2.new(1, -8, 0, 20), TextSize = 15, TextColor3 = rgb(130, 135, 165), Text = "No abilities" }, 0)
 		end
@@ -1487,10 +1518,116 @@ for _, w in ipairs({ shopWindow, chairsWindow }) do
 			if def.Pass ~= "" and not isOwned then
 				buyRobux(robuxByKey[def.Pass])
 			else
-				chairRemote:FireServer(isOwned and "equip" or "buy", def.Id)
+				net.ChairAction:FireServer(isOwned and "equip" or "buy", def.Id)
 			end
 		end)
 		table.insert(chairCards, { def = def, card = c, button = b, coin = coin, onlyOwned = w == chairsWindow })
+	end
+end
+
+-- Общие вещи трассы: заполняются ниже, в разделе ТРАССА
+local track: any = {
+	off = {},      -- [деталь] = true: препятствие сейчас не опасно
+	bouncers = {}, cannons = {}, boosts = {}, vents = {}, chargers = {}, -- площадки, на которые наезжают
+	bump = nil,    -- оттолкнуть игрока (задаётся в разделе УМЕНИЯ)
+	onGate = nil,  -- игрок подъехал к закрытым воротам
+}
+
+-- Ворота зоны: какое кресло нужно и как его получить
+do
+	local w = makeWindow("Gate locked", "lock", 640, 372, PALETTE.orange)
+	local shown = nil -- кресло и зона, которые сейчас в окне
+	local zoneNow = 2
+	local cardFrame = make("Frame", { Size = UDim2.fromOffset(190, 298), BackgroundColor3 = WHITE }, w.body)
+	round(cardFrame, 20)
+	outline(cardFrame, 3.5, INK, true)
+	gradient(cardFrame, CARD)
+	local top = make("Frame", { Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 194), BackgroundColor3 = WHITE }, cardFrame)
+	round(top, 14)
+	local topGradient = gradient(top, CARD)
+	local nameLabel = label(cardFrame, { Position = UDim2.fromOffset(6, 206), Size = UDim2.new(1, -12, 0, 46), TextSize = 22, TextWrapped = true }, 2.8)
+	local perks = make("Frame", { Position = UDim2.fromOffset(0, 254), Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1 }, cardFrame)
+	local view = nil
+
+	local right = make("Frame", { Position = UDim2.fromOffset(210, 0), Size = UDim2.new(1, -210, 0, 298), BackgroundTransparency = 1 }, w.body)
+	local info = label(right, { Size = UDim2.new(1, 0, 0, 52), TextSize = 20, TextColor3 = INK, TextWrapped = true }, 0)
+	local bar = make("Frame", { Position = UDim2.fromOffset(0, 60), Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = WHITE }, right)
+	round(bar)
+	outline(bar, 3.5, INK, true)
+	gradient(bar, PALETTE.dark)
+	local fill = make("Frame", { Position = UDim2.fromOffset(4, 4), Size = UDim2.new(0, 0, 1, -8), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2 }, bar)
+	round(fill)
+	gradient(fill, PALETTE.gold)
+	local barText = label(bar, { Size = UDim2.fromScale(1, 1), Font = FONT_NUM, TextSize = 24, ZIndex = 3 }, 3)
+
+	local function wide(y, colors)
+		return pillButton(right, { Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 56) }, colors, 21)
+	end
+	local buy = wide(108, PALETTE.green)
+	local replay = wide(174, PALETTE.blue)
+	local special = wide(240, PALETTE.purple)
+	-- кресло за Robux, которое открывает все зоны этого мира
+	local comet = nil
+	for _, def in ipairs(chairDefs) do
+		if def.Pass ~= "" and robuxByKey[def.Pass] then
+			comet = robuxByKey[def.Pass]
+		end
+	end
+
+	local function update()
+		local def = track.zoneChair(zoneNow)
+		if shown ~= def then
+			shown = def
+			if view then
+				view:Destroy()
+				perks:ClearAllChildren()
+			end
+			view = chairPreview(top, def.Id, w)
+			setGradient(topGradient, TIERS[def.Order] or CARD)
+			perkRow(perks, def, 20, 34)
+		end
+		local coins = player:GetAttribute("Coins") or 0
+		local enough = coins >= def.Price
+		setText(nameLabel, def.Name)
+		setText(info, { "Zone %d opens with the %s or better", zoneNow, { "%s", def.Name } })
+		barText.Text = fmt(math.min(coins, def.Price)) .. " / " .. fmt(def.Price)
+		fill.Size = UDim2.new(math.clamp(coins / math.max(1, def.Price), 0.06, 1), -8, 1, -8)
+		setGradient(buy.gradient, enough and PALETTE.green or PALETTE.grey)
+		setText(buy.text, enough and { "Buy for %s coins", fmt(def.Price) } or { "%s coins to go", fmt(def.Price - coins) })
+		setText(replay.text, { "Replay zone %d for coins", zoneNow - 1 })
+		special.button.Visible = comet ~= nil
+		if comet then
+			setText(special.text, { "%s: opens every zone  ·  R$ %s", { "%s", comet.Name }, fmt(comet.Price) })
+		end
+	end
+	w.update = update
+	buy.button.Activated:Connect(function()
+		local def = track.zoneChair(zoneNow)
+		if (player:GetAttribute("Coins") or 0) >= def.Price then
+			net.ChairAction:FireServer("buy", def.Id)
+		else
+			openWindow(shopWindow)
+		end
+	end)
+	replay.button.Activated:Connect(function()
+		net.ReplayZone:FireServer()
+		closeWindow()
+	end)
+	special.button.Activated:Connect(function()
+		buyRobux(comet)
+	end)
+	player.AttributeChanged:Connect(function(name)
+		if openedWindow ~= w or name ~= "Coins" and name ~= "OwnedChairs" then return end
+		if track.zoneOpen(zoneNow) then
+			closeWindow()
+			showToast({ "Zone %d is open. Go!", zoneNow }, "good")
+		else
+			update()
+		end
+	end)
+	function track.onGate(zone)
+		zoneNow = zone
+		openWindow(w)
 	end
 end
 
@@ -1724,7 +1861,7 @@ local dailyButton = pillButton(dailyWindow.body, {
 }, PALETTE.green, 26)
 dailyButton.button.Activated:Connect(function()
 	if player:GetAttribute("DailyReady") then
-		rewardRemote:FireServer("daily")
+		net.ClaimReward:FireServer("daily")
 	end
 end)
 
@@ -1763,7 +1900,7 @@ do
 		giftCards[i] = { seconds = cfg:GetAttribute("Seconds") or 0, gradient = grad, button = b, done = done, got = got }
 		b.button.Activated:Connect(function()
 			if i == (player:GetAttribute("GiftClaimed") or 0) + 1 then
-				rewardRemote:FireServer("gift")
+				net.ClaimReward:FireServer("gift")
 			end
 		end)
 	end
@@ -1817,7 +1954,7 @@ do
 		b.button.Activated:Connect(function()
 			if open then
 				closeWindow()
-				enterWorldRemote:FireServer(i)
+				net.EnterWorld:FireServer(i)
 			else
 				showToast("This world is still being built", "bad")
 			end
@@ -1892,7 +2029,7 @@ do
 	b.button.Activated:Connect(function()
 		local other = language == "ru" and "en" or "ru"
 		player:SetAttribute("Language", other)
-		languageRemote:FireServer(other)
+		net.SetLanguage:FireServer(other)
 	end)
 end
 
@@ -1910,11 +2047,11 @@ for _, link in ipairs({
 		toggleWindow(link[2])
 	end)
 end
-openShopRemote.OnClientEvent:Connect(function()
+net.OpenShop.OnClientEvent:Connect(function()
 	openWindow(shopWindow)
 end)
 lobbyUI.button.Activated:Connect(function()
-	goLobbyRemote:FireServer()
+	net.GoLobby:FireServer()
 end)
 plusButton.Activated:Connect(function()
 	openWindow(donateWindow)
@@ -1929,7 +2066,7 @@ skipUI.button.Activated:Connect(function()
 	if (player:GetAttribute("Skips") or 0) > 0 then
 		if os.clock() - skipAskedAt < 4 then
 			skipAskedAt = -10
-			skipRemote:FireServer()
+			net.SkipStage:FireServer()
 		else
 			skipAskedAt = os.clock()
 			showToast("Press again to skip this stage", "good")
@@ -2077,123 +2214,384 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 end)
 
+local floorOffset = 3 -- от центра персонажа до пола
+
 ----------------------------------------------------------------
--- Движение препятствий (у всех игроков одинаково, по времени сервера)
+-- ТРАССА: движение препятствий, ворота зон и монетки.
+-- Что ходит по часам (ящики, лазеры, прессы…), у всех игроков одинаково, по времени сервера.
+-- Погоня, потоп, клавиши, двери и ворота с таймером у каждого игрока свои.
 ----------------------------------------------------------------
-local movers = {}
-local hazardActive = {} -- [деталь] = false, когда лазер выключен
-local bouncers = {}     -- батуты
-local MOVER_RANGE = 600 -- двигаем только то, что ближе к камере: трасса длинная, телефону так легче
+do
+	local RANGE = 520 -- двигаем только то, что ближе к камере: трасса длинная, телефону так легче
+	local WARN_COLOR = rgb(255, 90, 90)
+	local movers = {}
+	local LISTS = { Bouncer = track.bouncers, Cannon = track.cannons, Boost = track.boosts, Vent = track.vents, Charger = track.chargers }
 
-local function registerMover(p)
-	if not p:IsA("BasePart") then return end
-	local kind = p:GetAttribute("Kind")
-	if not kind then return end
-	if kind == "Conveyor" then
-		-- конвейер просто толкает, двигать его не нужно
-		p.AssemblyLinearVelocity = p:GetAttribute("Push") or Vector3.zero
-		return
+	local function register(p)
+		if not p:IsA("BasePart") then return end
+		local kind = p:GetAttribute("Kind")
+		if not kind then return end
+		if kind == "Conveyor" then
+			-- конвейер и горка просто толкают, двигать их не нужно
+			p.AssemblyLinearVelocity = p:GetAttribute("Push") or Vector3.zero
+			return
+		end
+		local turn = CFrame.Angles(0, math.rad(p:GetAttribute("Turn") or 0), 0)
+		local m: any = {
+			part = p, base = p.CFrame, kind = kind, color = p.Color, clear = p.Transparency, half = p.Size / 2,
+			ahead = turn * Vector3.new(1, 0, 0), side = turn * Vector3.new(0, 0, 1), turn = turn, -- вперёд и вбок по этапу
+			stage = p:GetAttribute("Stage") or 0, riders = {},
+			phase = p:GetAttribute("Phase") or 0, period = p:GetAttribute("Period") or 2,
+			speed = p:GetAttribute("Speed") or 0, amp = p:GetAttribute("Amplitude") or 0,
+			onFrac = p:GetAttribute("OnFraction") or 0.5, dist = p:GetAttribute("Dist") or 0, pivot = p:GetAttribute("Pivot"),
+			power = p:GetAttribute("Power") or 80, forward = p:GetAttribute("Forward") or 0, time = p:GetAttribute("Time") or 1,
+			mult = p:GetAttribute("Mult") or 1, rise = p:GetAttribute("Rise") or 0, hold = p:GetAttribute("Hold") or 0.5,
+			trigger = p:GetAttribute("Trigger") or 0, delay = p:GetAttribute("Delay") or 0, drop = p:GetAttribute("Drop") or 0,
+			lead = p:GetAttribute("Lead") or 0, open = p:GetAttribute("Open") or 1, zone = p:GetAttribute("Zone") or 0,
+			real = p:GetAttribute("Real") == true, good = p:GetAttribute("Good") == true,
+			k = 0, -- насколько открыто: 0 закрыто, 1 открыто
+		}
+		-- детали внутри движущейся детали едут вместе с ней
+		local function addRider(child)
+			if child:IsA("BasePart") then
+				table.insert(m.riders, { part = child, offset = m.base:Inverse() * child.CFrame, clear = child.Transparency })
+			end
+		end
+		for _, child in ipairs(p:GetChildren()) do
+			addRider(child)
+		end
+		p.ChildAdded:Connect(addRider)
+		table.insert(LISTS[kind] or movers, m)
 	end
-	if kind == "Bouncer" then
-		table.insert(bouncers, {
-			pos = p.Position, radius = p.Size.Y / 2, power = p:GetAttribute("Power") or 80, part = p, color = p.Color,
-		})
-		return
+	for _, folder in ipairs({ hazardsFolder, moversFolder }) do
+		for _, p in ipairs(folder:GetDescendants()) do
+			register(p)
+		end
+		folder.DescendantAdded:Connect(register)
 	end
-	table.insert(movers, {
-		part = p,
-		base = p.CFrame,
-		x = p.Position.X,
-		kind = kind,
-		speed = p:GetAttribute("Speed") or 0,
-		phase = p:GetAttribute("Phase") or 0,
-		period = p:GetAttribute("Period") or 2,
-		amp = p:GetAttribute("Amplitude") or 0,
-		onFrac = p:GetAttribute("OnFraction") or 0.5,
-		pivot = p:GetAttribute("Pivot"),
-		dist = p:GetAttribute("Dist") or 0,
-		color = p.Color,
-	})
-end
-for _, folder in ipairs({ hazardsFolder, moversFolder }) do
-	for _, p in ipairs(folder:GetDescendants()) do
-		registerMover(p)
-	end
-	folder.DescendantAdded:Connect(registerMover)
-end
 
--- пресс: долго наверху, резко вниз, немного внизу, медленно вверх (0 — верх, 1 — низ)
-local function crusherDrop(u)
-	if u < 0.4 then
-		return 0
-	elseif u < 0.5 then
-		return (u - 0.4) / 0.1
-	elseif u < 0.7 then
-		return 1
+	local function place(m, cf)
+		m.part.CFrame = cf
+		for _, r in ipairs(m.riders) do
+			r.part.CFrame = cf * r.offset
+		end
 	end
-	return 1 - (u - 0.7) / 0.3
-end
+	local function fade(m, hidden) -- hidden: 0 видно, 1 не видно
+		m.part.Transparency = m.clear + (1 - m.clear) * hidden
+		for _, r in ipairs(m.riders) do
+			r.part.Transparency = r.clear + (1 - r.clear) * hidden
+		end
+	end
 
-local BLINK_WARN = Color3.fromRGB(255, 90, 90)
+	-- пресс: долго наверху, резко вниз, немного внизу, медленно вверх (0 — верх, 1 — низ)
+	local function crusherDrop(u)
+		if u < 0.4 then
+			return 0
+		elseif u < 0.5 then
+			return (u - 0.4) / 0.1
+		elseif u < 0.7 then
+			return 1
+		end
+		return 1 - (u - 0.7) / 0.3
+	end
+	-- лифт: стоит внизу, едет вверх, стоит наверху, едет вниз
+	local function liftHeight(u)
+		local t = u < 0.2 and 0 or u < 0.45 and (u - 0.2) / 0.25 or u < 0.7 and 1 or u < 0.95 and 1 - (u - 0.7) / 0.25 or 0
+		return t * t * (3 - 2 * t)
+	end
 
-RunService.RenderStepped:Connect(function()
-	local now = Workspace:GetServerTimeNow()
-	local cameraX = camera.CFrame.Position.X
-	for _, m in ipairs(movers) do
-		local u = (now / m.period + m.phase) % 1 -- где мы в цикле, от 0 до 1
-		if math.abs(m.x - cameraX) > MOVER_RANGE then
-			continue
-		elseif m.kind == "Roller" then
-			-- рулон катится навстречу; в начале и в конце пути он полупрозрачный и не опасный
-			local active = u > 0.03 and u < 0.97
-			hazardActive[m.part] = active
-			m.part.Transparency = active and 0 or 0.7
-			local path = m.dist * u
-			m.part.CFrame = (m.base - Vector3.new(path, 0, 0)) * CFrame.Angles(path / 2.1, 0, 0)
-		elseif m.kind == "Ferry" then
-			-- скорость нужна, чтобы платформа везла игрока с собой
-			local w = 2 * math.pi / m.period
-			m.part.CFrame = m.base + Vector3.new(0, 0, m.amp * math.sin(2 * math.pi * u))
-			m.part.AssemblyLinearVelocity = Vector3.new(0, 0, m.amp * w * math.cos(2 * math.pi * u))
-		elseif m.kind == "Spinner" then
-			local angle = (m.speed * now + m.phase) % 360
-			m.part.CFrame = m.base * CFrame.Angles(0, math.rad(angle), 0)
-		elseif m.kind == "Slider" then
-			m.part.CFrame = m.base + Vector3.new(0, 0, m.amp * math.sin(2 * math.pi * u))
-		elseif m.kind == "Laser" then
-			local on = u < m.onFrac
-			hazardActive[m.part] = on
-			m.part.Transparency = on and 0.25 or 0.9
-		elseif m.kind == "Crusher" then
-			m.part.CFrame = m.base - Vector3.new(0, m.amp * crusherDrop(u), 0)
-		elseif m.kind == "Pendulum" and m.pivot then
-			local angle = math.rad(m.amp) * math.sin(2 * math.pi * u)
-			m.part.CFrame = CFrame.new(m.pivot) * CFrame.Angles(angle, 0, 0) * CFrame.new(0, -m.dist, 0)
-		elseif m.kind == "Blinker" then
-			-- плитка есть, пока u < onFrac; последние полсекунды мигает красным
-			local on = u < m.onFrac
-			local warn = on and (m.onFrac - u) * m.period < 0.5
-			m.part.CanCollide = on
-			if not on then
-				m.part.Transparency = 0.85
-				m.part.Color = m.color
-			elseif warn then
-				local flick = math.floor(now * 10) % 2 == 0
-				m.part.Transparency = flick and 0.15 or 0.5
-				m.part.Color = BLINK_WARN
-			else
-				m.part.Transparency = 0
-				m.part.Color = m.color
+	-- Открыта ли игроку зона: есть нужное кресло или любое сильнее
+	local zoneChairs = {}
+	for i, cfg in ipairs(sortedList("Zones")) do
+		zoneChairs[i] = chairById[cfg:GetAttribute("Chair") or ""] or chairDefs[1]
+	end
+	function track.zoneChair(zone)
+		return zoneChairs[zone] or chairDefs[1]
+	end
+	local best, bestOf = 0, nil -- номер сильнейшего кресла игрока и для какого списка он посчитан
+	function track.zoneOpen(zone)
+		local list = player:GetAttribute("OwnedChairs")
+		if list ~= bestOf then
+			best, bestOf = 0, list
+			for id in pairs(ownedSet()) do
+				best = math.max(best, chairById[id] and chairById[id].Order or 0)
+			end
+		end
+		return best >= track.zoneChair(zone).Order
+	end
+
+	-- всё, что запустил сам игрок, возвращается в начало: после падения и на новом этапе
+	function track.reset()
+		for _, m in ipairs(movers) do
+			m.startedAt = nil
+			m.touchedAt = nil
+		end
+	end
+
+	-- как двигается каждый вид. now — время сервера, clock — своё, u — где мы в цикле от 0 до 1
+	-- me — где игрок относительно детали: x вперёд, z вбок, y его ступни (nil, если он не на этом этапе)
+	local MOVE: { [string]: any } = {}
+	function MOVE.Roller(m, _, _, u)
+		-- рулон катится навстречу; в начале и в конце пути он полупрозрачный и не опасный
+		local active = u > 0.03 and u < 0.97
+		track.off[m.part] = not active
+		m.part.Transparency = active and 0 or 0.7
+		local path = m.dist * u
+		place(m, (m.base - m.ahead * path) * CFrame.Angles(path / 2.1, 0, 0))
+	end
+	function MOVE.Ferry(m, _, _, u)
+		-- скорость нужна, чтобы платформа везла игрока с собой
+		place(m, m.base + m.side * (m.amp * math.sin(2 * math.pi * u)))
+		m.part.AssemblyLinearVelocity = m.side * (m.amp * 2 * math.pi / m.period * math.cos(2 * math.pi * u))
+	end
+	function MOVE.Spinner(m, now)
+		place(m, m.base * CFrame.Angles(0, math.rad((m.speed * now + m.phase) % 360), 0))
+	end
+	function MOVE.Slider(m, _, _, u)
+		place(m, m.base + m.side * (m.amp * math.sin(2 * math.pi * u)))
+	end
+	function MOVE.Laser(m, _, _, u)
+		local on = u < m.onFrac
+		track.off[m.part] = not on
+		m.part.Transparency = on and 0.25 or 0.9
+	end
+	function MOVE.Crusher(m, _, _, u)
+		place(m, m.base - Vector3.new(0, m.amp * crusherDrop(u), 0))
+	end
+	function MOVE.Pendulum(m, _, _, u)
+		local angle = math.rad(m.amp) * math.sin(2 * math.pi * u)
+		place(m, CFrame.new(m.pivot) * m.turn * CFrame.Angles(angle, 0, 0) * CFrame.new(0, -m.dist, 0))
+	end
+	function MOVE.Blinker(m, now, _, u)
+		-- плитка есть, пока u < onFrac; последние полсекунды мигает красным
+		local on = u < m.onFrac
+		local warn = on and (m.onFrac - u) * m.period < 0.5
+		m.part.CanCollide = on
+		if not on then
+			m.part.Transparency = 0.85
+			m.part.Color = m.color
+		elseif warn then
+			m.part.Transparency = math.floor(now * 10) % 2 == 0 and 0.15 or 0.5
+			m.part.Color = WARN_COLOR
+		else
+			m.part.Transparency = 0
+			m.part.Color = m.color
+		end
+	end
+	function MOVE.Lift(m, _, _, u)
+		place(m, m.base + Vector3.new(0, m.rise * liftHeight(u), 0))
+	end
+	-- Погоня: рулон висит над началом этапа, падает за спиной игрока и катится следом
+	function MOVE.Chaser(m, _, clock, _, me)
+		if me and not m.startedAt and me.x > m.trigger and me.x < m.dist then
+			m.startedAt = clock
+		end
+		local t = m.startedAt and clock - m.startedAt or 0
+		local path = math.max(0, t - m.delay) * m.speed
+		local done = path >= m.dist
+		track.off[m.part] = m.startedAt == nil or done
+		if done ~= m.gone then
+			m.gone = done
+			fade(m, done and 1 or 0)
+		end
+		local fall = m.drop * math.min(1, (t / 0.4) ^ 2)
+		place(m, (m.base + m.ahead * math.min(path, m.dist) - Vector3.new(0, fall, 0)) * CFrame.Angles(-path / 6, 0, 0))
+	end
+	-- Потоп: поднимается, как только игрок поехал
+	function MOVE.Flood(m, _, clock, _, me)
+		if me and not m.startedAt and me.x > m.trigger then
+			m.startedAt = clock
+		end
+		local t = m.startedAt and clock - m.startedAt or 0
+		place(m, m.base + Vector3.new(0, math.min(m.rise, t * m.speed) + math.sin(clock * 2) * 0.15, 0))
+	end
+	-- Плитка, которая проваливается под игроком и через пару секунд возвращается
+	local function sinking(m, clock, me, hold)
+		if me and not m.touchedAt and me.grounded and math.abs(me.x) < m.half.X + 0.7 and math.abs(me.z) < m.half.Z + 0.7
+			and math.abs(me.y - m.half.Y) < 1.3 then
+			m.touchedAt = clock
+		end
+		local t = m.touchedAt and clock - m.touchedAt or -1
+		if t > hold + 2.6 then
+			m.touchedAt = nil
+			t = -1
+		end
+		m.part.CanCollide = t < hold
+		if t < 0 then
+			if m.moved then
+				m.moved = false
+				fade(m, 0)
+				place(m, m.base)
+			end
+		elseif t < hold then -- дрожит
+			m.moved = true
+			place(m, m.base + Vector3.new(0, -0.35 - 0.12 * math.sin(clock * 45), 0))
+		else -- падает
+			m.moved = true
+			local fall = t - hold
+			fade(m, math.min(1, fall / 0.8))
+			place(m, m.base - Vector3.new(0, math.min(60, 70 * fall * fall), 0))
+		end
+		return t
+	end
+	function MOVE.FallTile(m, _, clock, _, me)
+		local t = sinking(m, clock, me, m.hold)
+		m.part.Color = t >= 0 and WARN_COLOR or m.color
+	end
+	function MOVE.Memory(m, _, clock, u, me)
+		local t = sinking(m, clock, not m.good and me or nil, 0.12)
+		-- раз в несколько секунд загорается безопасный путь
+		local lit = m.good and u < 0.36
+		m.part.Color = t >= 0 and WARN_COLOR or lit and rgb(90, 255, 130) or m.color
+		m.part.Material = lit and Enum.Material.Neon or Enum.Material.SmoothPlastic
+	end
+	-- Двери: настоящая распахивается, остальные отталкивают
+	function MOVE.Door(m, _, clock, _, me, dt)
+		local near = me and math.abs(me.z) < m.half.Z + 0.8 and math.abs(me.y) < 9
+		if m.real then
+			if near and math.abs(me.x) < 5 then
+				m.touchedAt = clock
+			end
+			local target = m.touchedAt and clock - m.touchedAt < 1.5 and 1 or 0
+			m.k += (target - m.k) * math.min(1, dt * 14)
+			m.part.CanCollide = target == 0
+			place(m, m.base * CFrame.new(0, 0, -m.half.Z) * CFrame.Angles(0, math.rad(100) * m.k, 0) * CFrame.new(0, 0, m.half.Z))
+		else
+			if near and me.x < 0 and me.x > -2.1 and clock - (m.touchedAt or -9) > 0.7 then
+				m.touchedAt = clock
+				if track.bump then
+					track.bump(-m.ahead)
+				end
+			end
+			local t = clock - (m.touchedAt or -9)
+			m.part.Color = t < 0.6 and WARN_COLOR or m.color
+			place(m, m.base * CFrame.Angles(0, t < 0.5 and math.sin(t * 50) * 0.05 * (0.5 - t) / 0.5 or 0, 0))
+		end
+	end
+	-- Ворота с таймером: пока игрок на жёлтой полосе, открыты; потом есть open секунд
+	function MOVE.Shutter(m, _, clock, _, me, dt)
+		if me and math.abs(me.x + m.lead) < 3 then
+			m.touchedAt = clock
+		end
+		local target = m.touchedAt and clock - m.touchedAt < m.open and 1 or 0
+		m.k = math.clamp(m.k + (target == 1 and 7 or -6) * dt, 0, 1)
+		m.part.CanCollide = m.k < 0.4
+		place(m, m.base + Vector3.new(0, m.rise * m.k, 0))
+	end
+	-- Ворота зоны: уходят под землю, когда у игрока есть нужное кресло
+	function MOVE.ZoneDoor(m, _, _, _, me, dt)
+		local isOpen = track.zoneOpen(m.zone)
+		m.part.CanCollide = not isOpen
+		if m.part.Name ~= "ZoneDoor" then return end
+		m.k = math.clamp(m.k + (isOpen and 1.6 or -3) * dt, 0, 1)
+		place(m, m.base - Vector3.new(0, (m.half.Y * 2 + 1.5) * m.k, 0))
+		if me and not isOpen and track.onGate then
+			if math.abs(me.x) < 9 and not m.asked then
+				m.asked = true
+				track.onGate(m.zone)
+			elseif math.abs(me.x) > 15 then
+				m.asked = false
 			end
 		end
 	end
-end)
+
+	-- Монетки: крутятся на ближайших этапах, подбираются сами
+	local coins = {} -- [этап] = { монетки }
+	local coinSound = Instance.new("Sound")
+	coinSound.Name = "CoinSound"
+	coinSound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+	coinSound.Volume = 0.35
+	coinSound.Parent = SoundService
+	local coinStreak, coinAt = 0, 0
+	local function registerCoin(p)
+		local stage = p:GetAttribute("Stage")
+		if not stage then return end
+		coins[stage] = coins[stage] or {}
+		table.insert(coins[stage], { part = p, base = p.CFrame, index = p:GetAttribute("Index") or 0, taken = false })
+	end
+	do
+		local folder = course:WaitForChild("Coins")
+		for _, p in ipairs(folder:GetChildren()) do
+			registerCoin(p)
+		end
+		folder.ChildAdded:Connect(registerCoin)
+	end
+	local function showCoin(coin, visible)
+		coin.part.Transparency = visible and 0 or 1
+		for _, inner in ipairs(coin.part:GetChildren()) do
+			if inner:IsA("BasePart") then
+				inner.Transparency = visible and 0 or 1
+			end
+		end
+	end
+	local coinStage = nil
+	local function updateCoins3D(clock, stage, position)
+		if stage ~= coinStage then
+			-- на новом этапе монетки лежат заново, а позади их уже нет
+			coinStage = stage
+			for s, list in pairs(coins) do
+				for _, coin in ipairs(list) do
+					coin.taken = false
+					showCoin(coin, s > stage)
+				end
+			end
+		end
+		for s = stage + 1, stage + 2 do
+			for _, coin in ipairs(coins[s] or {}) do
+				if not coin.taken then
+					local cf = CFrame.new(coin.base.Position + Vector3.new(0, math.sin(clock * 2.5 + coin.index) * 0.3, 0)) * CFrame.Angles(0, clock * 3 + coin.index * 0.5, 0)
+					coin.part.CFrame = cf
+					for _, inner in ipairs(coin.part:GetChildren()) do
+						if inner:IsA("BasePart") then
+							inner.CFrame = cf
+						end
+					end
+					if s == stage + 1 and position and (coin.base.Position - position).Magnitude < 5.5 then
+						coin.taken = true
+						showCoin(coin, false)
+						net.TakeCoin:FireServer(s, coin.index)
+						coinStreak = clock - coinAt < 1.2 and math.min(coinStreak + 1, 8) or 0
+						coinAt = clock
+						coinSound.PlaybackSpeed = 1 + coinStreak * 0.08
+						coinSound:Play()
+					end
+				end
+			end
+		end
+	end
+
+	RunService.RenderStepped:Connect(function(dt)
+		local now, clock = Workspace:GetServerTimeNow(), os.clock()
+		local eye = camera.CFrame.Position
+		local char = player.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local position = hrp and currentLocation() ~= 0 and hrp.Position or nil
+		local stage = currentStage()
+		if stage ~= track.stage then
+			track.stage = stage
+			track.reset()
+		end
+		local grounded = hum ~= nil and hum.FloorMaterial ~= Enum.Material.Air
+		for _, m in ipairs(movers) do
+			local away = m.base.Position - eye
+			if away.X * away.X + away.Z * away.Z < RANGE * RANGE then
+				local me = nil
+				if position and m.stage == stage + 1 or position and m.kind == "ZoneDoor" and m.stage == stage then
+					local d = position - m.base.Position
+					me = { x = d:Dot(m.ahead), z = d:Dot(m.side), y = d.Y - floorOffset, grounded = grounded }
+				end
+				MOVE[m.kind](m, now, clock, (now / m.period + m.phase) % 1, me, dt)
+			end
+		end
+		updateCoins3D(clock, stage, position)
+	end)
+end
 
 ----------------------------------------------------------------
 -- Падения и столкновения
 ----------------------------------------------------------------
 local hitbox = nil
-local floorOffset = 3 -- от центра персонажа до пола
 local respawning = false
 -- Щит. Заряды возвращаются только со временем: ни чекпоинт, ни возврат, ни смена кресла их не дают
 local shield = {
@@ -2220,6 +2618,43 @@ local function flash()
 	tween:Play()
 end
 
+-- Камера сама поворачивается туда, куда идёт трасса: сразу после возврата и плавно на повороте
+local lookAhead
+do
+	local target, untilTime, speed = nil, 0, 0
+	function lookAhead(seconds)
+		target = respawnCFrame(currentLocation(), currentStage()).LookVector
+		untilTime, speed = os.clock() + math.max(seconds, 0.1), seconds > 0 and 4 / seconds or 1000
+	end
+	RunService.RenderStepped:Connect(function(dt)
+		if not target then return end
+		local char = player.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if not hrp or os.clock() > untilTime then
+			target = nil
+			return
+		end
+		local look = camera.CFrame.LookVector
+		local turn = math.atan2(-target.X, -target.Z) - math.atan2(-look.X, -look.Z)
+		turn = (turn + math.pi) % (2 * math.pi) - math.pi
+		local center = CFrame.new(hrp.Position)
+		camera.CFrame = center * CFrame.Angles(0, turn * math.min(1, dt * speed), 0) * center:Inverse() * camera.CFrame
+	end)
+	local lastExit = 0
+	player:GetAttributeChangedSignal("Stage"):Connect(function()
+		local ahead = respawnCFrame(currentLocation(), currentStage()).LookVector
+		local exit = math.atan2(ahead.X, ahead.Z)
+		if currentLocation() ~= 0 and math.abs(exit - lastExit) > 0.1 then
+			lookAhead(0.8)
+		end
+		lastExit = exit
+	end)
+	player:GetAttributeChangedSignal("Location"):Connect(function()
+		task.wait(0.1) -- сервер сначала меняет место, потом переносит персонажа
+		lookAhead(0)
+	end)
+end
+
 local function respawn()
 	if respawning then return end
 	local char = player.Character
@@ -2229,6 +2664,8 @@ local function respawn()
 	char:PivotTo(respawnCFrame(currentLocation(), currentStage()))
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
+	track.reset()
+	lookAhead(0)
 	flash()
 	task.delay(0.4, function()
 		respawning = false
@@ -2244,8 +2681,8 @@ RunService.Heartbeat:Connect(function()
 	if not hrp then return end
 
 	-- упал вниз (проверяем, что именно падает, а не стоит после телепорта)
-	local cp = respawnCFrame(currentLocation(), currentStage())
-	if hrp.Position.Y < cp.Position.Y - SETTINGS.FallDepth and hrp.AssemblyLinearVelocity.Y < -5 then
+	local _, fallY = respawnCFrame(currentLocation(), currentStage())
+	if hrp.Position.Y < fallY and hrp.AssemblyLinearVelocity.Y < -5 then
 		respawn()
 		return
 	end
@@ -2253,7 +2690,7 @@ RunService.Heartbeat:Connect(function()
 	-- задел препятствие
 	if hitbox and hitbox.Parent and os.clock() > shield.safeUntil then
 		for _, p in ipairs(Workspace:GetPartsInPart(hitbox, overlap)) do
-			if hazardActive[p] ~= false then
+			if not track.off[p] then
 				if shield.left() > 0 then
 					if shield.spent == 0 then
 						shield.backAt = os.clock() + myChair().ShieldCooldown
@@ -2431,14 +2868,33 @@ do
 		playSound(1.5)
 	end
 
+	-- ПОЛЁТ из пушки или от двери: скорость вперёд держим сами, чтобы долетел, даже если ничего не нажимать
+	local flight = { untilTime = 0, startedAt = 0, velocity = Vector3.zero }
+	local function launch(hum, hrp, velocity, seconds)
+		push(hum, hrp, velocity.Y, Enum.HumanoidStateType.Freefall)
+		flight.velocity = Vector3.new(velocity.X, 0, velocity.Z)
+		flight.startedAt, flight.untilTime = os.clock(), os.clock() + seconds
+		usedDoubleJump = false
+	end
+	function track.bump(dir)
+		local hum, hrp = body()
+		if hum and hrp then
+			launch(hum, hrp, dir * 30 + Vector3.new(0, 34, 0), 0.4)
+			playSound(0.45)
+		end
+	end
+
 	-- РЫВОК
+	local boostUntil, boostMult = 0, 1
 	local dashUntil, dashReadyAt = 0, 0
+	local walkSpeed = 0
 	local function tryDash()
 		local def = myChair()
 		local hum, hrp = body()
 		if not hum or not def.Dash or os.clock() < dashReadyAt then return end
 		dashUntil = os.clock() + DASH_TIME
 		dashReadyAt = os.clock() + def.DashCooldown
+		flight.untilTime = 0
 		local dir = hum.MoveDirection.Magnitude > 0.1 and hum.MoveDirection or hrp.CFrame.LookVector
 		dir = Vector3.new(dir.X, 0, dir.Z).Unit
 		local speed = def.Speed * DASH_BOOST
@@ -2447,9 +2903,6 @@ do
 		ringEffect(hrp, rgb(120, 230, 255))
 		playSound(0.75)
 		pop(dashUI.scale)
-		task.delay(DASH_TIME, function()
-			hum.WalkSpeed = myChair().Speed
-		end)
 	end
 	dashUI.button.Activated:Connect(tryDash)
 
@@ -2550,23 +3003,84 @@ do
 		if now - lastPush < 0.08 and v.Y < pushPower * 0.8 then
 			hrp.AssemblyLinearVelocity = Vector3.new(v.X, pushPower, v.Z)
 		end
-		-- батуты
+		-- скорость: обычная, на полосе ускорения или в рывке
+		local wanted = def.Speed * (now < dashUntil and DASH_BOOST or now < boostUntil and boostMult or 1)
+		if wanted ~= walkSpeed or hum.WalkSpeed < def.Speed then
+			walkSpeed = wanted
+			hum.WalkSpeed = wanted
+		end
+		-- площадки: батуты, пушки, ускорение, зарядка щита. feet — ступни
 		local pos = hrp.Position
+		local feet = pos.Y - floorOffset
+		local function over(m) -- над круглой площадкой?
+			local c = m.base.Position
+			local dx, dz = pos.X - c.X, pos.Z - c.Z
+			return dx * dx + dz * dz < m.half.Y * m.half.Y and math.abs(feet - c.Y) < 1.4
+		end
 		if now - lastPush > 0.35 and v.Y < 8 then
-			for _, b in ipairs(bouncers) do
-				local dx, dz = pos.X - b.pos.X, pos.Z - b.pos.Z
-				if dx * dx + dz * dz < b.radius * b.radius and math.abs(pos.Y - floorOffset - b.pos.Y) < 1.4 then
-					push(hum, hrp, b.power, Enum.HumanoidStateType.Freefall)
+			for _, m in ipairs(track.bouncers) do
+				if over(m) then
+					push(hum, hrp, m.power, Enum.HumanoidStateType.Freefall)
 					usedDoubleJump = false
-					ringEffect(hrp, b.color)
+					ringEffect(hrp, m.color)
 					playSound(1.15)
 					break
 				end
 			end
+			for _, m in ipairs(track.cannons) do
+				if over(m) then
+					launch(hum, hrp, m.ahead * m.forward + Vector3.new(0, m.power, 0), m.time)
+					dashUntil, boostUntil = 0, 0
+					ringEffect(hrp, m.color)
+					playSound(0.8)
+					break
+				end
+			end
+		end
+		for _, m in ipairs(track.boosts) do
+			local d = pos - m.base.Position
+			if math.abs(d:Dot(m.ahead)) < m.half.X and math.abs(d:Dot(m.side)) < m.half.Z and math.abs(feet - m.base.Position.Y) < 1.5 then
+				if now > boostUntil then
+					ringEffect(hrp, m.color)
+					playSound(1.3)
+				end
+				boostUntil, boostMult = now + m.time, m.mult
+			end
+		end
+		for _, m in ipairs(track.chargers) do
+			if shield.spent > 0 and def.Shield > 0 and over(m) then
+				shield.spent = 0
+				ringEffect(hrp, m.color)
+				playSound(1.7)
+				pop(shieldUI.scale)
+			end
+		end
+		-- вентиляторы держат в воздухе у верхнего края потока
+		for _, m in ipairs(track.vents) do
+			local c = m.base.Position
+			local dx, dz = pos.X - c.X, pos.Z - c.Z
+			local top = c.Y + m.half.X
+			if dx * dx + dz * dz < m.half.Y * m.half.Y and feet < top and feet > c.Y - m.half.X then
+				local lift = math.min(34, (top - feet) * 5)
+				if hrp.AssemblyLinearVelocity.Y < lift then
+					if hum.FloorMaterial ~= Enum.Material.Air then
+						hum:ChangeState(Enum.HumanoidStateType.Freefall)
+					end
+					hrp.AssemblyLinearVelocity = Vector3.new(v.X, lift, v.Z)
+				end
+			end
+		end
+		-- летим из пушки
+		if now < flight.untilTime then
+			if now - flight.startedAt > 0.3 and hum.FloorMaterial ~= Enum.Material.Air then
+				flight.untilTime = 0
+			else
+				hrp.AssemblyLinearVelocity = flight.velocity + Vector3.new(0, hrp.AssemblyLinearVelocity.Y, 0)
+			end
 		end
 		-- чем быстрее кресло, тем шире обзор: скорость чувствуется
 		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
-		local target = baseFov + math.clamp((speed - 18) / 20, 0, 1) * 9 + (now < dashUntil and 9 or 0)
+		local target = baseFov + math.clamp((speed - 18) / 22, 0, 1.4) * 9 + (now < dashUntil and 9 or 0)
 		camera.FieldOfView += (target - camera.FieldOfView) * math.min(1, dt * 7)
 	end)
 end
@@ -2778,6 +3292,40 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 ----------------------------------------------------------------
+-- Свет: у каждой зоны своё время суток, меняется плавно
+----------------------------------------------------------------
+do
+	local Lighting = game:GetService("Lighting")
+	local LOOKS = { -- время, яркость, свет в тени, цвет дымки, оттенок
+		[0] = { 13, 2.5, rgb(150, 150, 165), rgb(205, 228, 255), rgb(255, 255, 255) }, -- лобби
+		{ 13, 2.5, rgb(150, 150, 165), rgb(205, 228, 255), rgb(255, 255, 255) },       -- ресепшн: ясный день
+		{ 9.2, 2.6, rgb(160, 155, 160), rgb(255, 240, 205), rgb(255, 250, 238) },      -- опенспейс: солнечное утро
+		{ 16.2, 2.3, rgb(160, 145, 135), rgb(255, 214, 170), rgb(255, 240, 222) },     -- склад: тёплый вечер
+		{ 20.5, 1.6, rgb(135, 130, 190), rgb(70, 65, 140), rgb(228, 228, 255) },       -- серверная: ночь и неон
+		{ 17.75, 2.2, rgb(170, 140, 165), rgb(255, 170, 190), rgb(255, 232, 238) },    -- крыша: закат
+	}
+	local shownLook = nil
+	local function updateLight()
+		local index = currentLocation() == 0 and 0 or math.clamp(currentStage() // ZONE_LENGTH + 1, 1, #LOOKS)
+		if index == shownLook then return end
+		local time = shownLook and 3 or 0
+		shownLook = index
+		local look = LOOKS[index]
+		tween(Lighting, { ClockTime = look[1], Brightness = look[2], OutdoorAmbient = look[3] }, time)
+		local air, colors = Lighting:FindFirstChild("ChairObbyAir"), Lighting:FindFirstChild("ChairObbyColors")
+		if air then
+			tween(air, { Color = look[4] }, time)
+		end
+		if colors then
+			tween(colors, { TintColor = look[5] }, time)
+		end
+	end
+	updateLight()
+	player:GetAttributeChangedSignal("Stage"):Connect(updateLight)
+	player:GetAttributeChangedSignal("Location"):Connect(updateLight)
+end
+
+----------------------------------------------------------------
 -- Значки миров над дверями и большие офисные вещи у трассы медленно крутятся
 ----------------------------------------------------------------
 local spinners = {}
@@ -2790,7 +3338,9 @@ for _, folder in ipairs({ lobby, course:WaitForChild("Decor") }) do
 end
 RunService.RenderStepped:Connect(function()
 	local t = Workspace:GetServerTimeNow()
+	local eye = camera.CFrame.Position
 	for _, sp in ipairs(spinners) do
+		if (sp.pivot.Position - eye).Magnitude > 420 then continue end
 		sp.model:PivotTo(sp.pivot * CFrame.Angles(0, t * sp.speed, 0))
 	end
 end)

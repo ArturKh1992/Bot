@@ -15,19 +15,19 @@ local RunService = game:GetService("RunService")
 local CONFIG = {
 	TrackWidth = 48,               -- ширина трассы
 	PadLength = 24,                -- длина площадки чекпоинта
-	CourseVersion = 3,             -- поменял трассу? прибавь 1: старые рекорды и этапы обнулятся
-	CheckpointReward = 5,          -- монеты за каждый чекпоинт
-	ZoneReward = 50,               -- монеты за пройденную зону (каждые ZoneLength этапов)
-	ZoneLength = 10,
-	FinishReward = 150,            -- монеты за финиш
-	FirstFinishBonus = 500,        -- разовый бонус за самое первое прохождение
+	CourseVersion = 4,             -- поменял трассу? прибавь 1: старые рекорды и этапы обнулятся
+	Turns = true,                  -- трасса поворачивает; false = всё в одну линию (для проверок)
+	ZoneLength = 10,               -- этапов в зоне; награды и ворота зон настраиваются в таблице ZONES
+	CoinsPerStage = 8,             -- сколько монеток лежит на каждом этапе
+	FinishReward = 3000,           -- монеты за финиш
+	FirstFinishBonus = 3000,       -- разовый бонус за самое первое прохождение
 	FinishResetDelay = 4,          -- через сколько секунд после финиша вернуть в лобби
 	SeatBelowRoot = 1.4,           -- на сколько сиденье ниже центра персонажа: больше = сиденье ниже, меньше = выше
 	SeatForward = 0,               -- сдвиг сиденья и спинки: больше = назад, меньше = вперёд
 	AutosaveSeconds = 60,
 	BoardRefreshSeconds = 60,      -- как часто обновлять доску рекордов
 	DataStoreName = "ChairObby_v1",
-	RecordsStoreName = "ChairObby_BestTimes_W1_v3", -- трасса новая, поэтому и доска рекордов новая
+	RecordsStoreName = "ChairObby_BestTimes_W1_v4", -- трасса новая, поэтому и доска рекордов новая
 
 	-- ЗВУК. ID берутся из Toolbox: вкладка Creator Store, категория Audio,
 	-- правый клик по звуку -> Copy Asset ID. Вставь число вместо 0.
@@ -38,23 +38,23 @@ local CONFIG = {
 -- Ежедневная награда: 7 дней подряд, потом по кругу. Пропустил день — начинаешь с первого.
 -- Coins = монеты, Skips = пропуски этапов.
 local DAILY_REWARDS = {
-	{ Coins = 25 },
-	{ Coins = 50 },
-	{ Coins = 75 },
-	{ Skips = 1 },
 	{ Coins = 100 },
-	{ Coins = 150 },
-	{ Coins = 300, Skips = 1 },
+	{ Coins = 200 },
+	{ Coins = 300 },
+	{ Skips = 1 },
+	{ Coins = 500 },
+	{ Coins = 800 },
+	{ Coins = 2000, Skips = 1 },
 }
 
 -- Подарки за время в игре: счётчик минут каждый день начинается заново.
 local GIFTS = {
-	{ Minutes = 1, Coins = 10 },
-	{ Minutes = 3, Coins = 20 },
+	{ Minutes = 1, Coins = 50 },
+	{ Minutes = 3, Coins = 100 },
 	{ Minutes = 6, Skips = 1 },
-	{ Minutes = 10, Coins = 40 },
-	{ Minutes = 15, Coins = 60 },
-	{ Minutes = 25, Coins = 120 },
+	{ Minutes = 10, Coins = 250 },
+	{ Minutes = 15, Coins = 400 },
+	{ Minutes = 25, Coins = 800 },
 }
 
 ----------------------------------------------------------------
@@ -75,7 +75,7 @@ local GIFTS = {
 local ROBUX_SHOP: { any } = {
 	{ Key = "x2coins", Kind = "pass", Id = 2129827820, Price = 199, Name = "Coins ×2",
 		Text = "Double coins for stages and finishes, forever" },
-	{ Key = "comet", Kind = "pass", Id = 2132299709, Price = 799, Name = "Comet Chair", Chair = "comet",
+	{ Key = "comet", Kind = "pass", Id = 2132299709, Price = 599, Name = "Comet Chair", Chair = "comet",
 		Text = "" }, -- описание составляется само из умений кресла
 	{ Key = "skip1", Kind = "product", Id = 3750608626, Price = 15, Name = "1 skip", Skips = 1 },
 	{ Key = "skip5", Kind = "product", Id = 3750610963, Price = 59, Name = "5 skips", Skips = 5 },
@@ -136,6 +136,42 @@ for i, c in ipairs(CHAIRS) do
 	CHAIR_BY_ID[c.Id] = c
 end
 
+-- ЗОНЫ Мира 1, по ZoneLength этапов в каждой.
+-- Chair — кресло, без которого ворота в зону закрыты (подойдёт это или любое сильнее).
+-- Reward — монеты за чекпоинт, Bonus — за пройденную зону, Coin — за монетку на трассе; всё умножается на кресло.
+-- Баланс: зона 1 сразу даёт на «Босса», дальше зону надо пройти 2-3, 3-4 и 4-6 раз.
+-- Pattern — рисунок пола, Themes — цвета пола (этапы чередуются).
+local ZONES: { any } = {
+	{ Name = "RECEPTION", Reward = 40, Bonus = 200, Coin = 5, Pattern = "checker", Color = Color3.fromRGB(60, 200, 90), Themes = {
+		{ floor = Color3.fromRGB(120, 195, 255), trim = Color3.fromRGB(40, 115, 230) },  -- голубой
+		{ floor = Color3.fromRGB(130, 230, 170), trim = Color3.fromRGB(30, 160, 95) },   -- мятный
+	} },
+	{ Name = "OPEN OFFICE", Chair = "boss", Reward = 95, Bonus = 380, Coin = 10, Pattern = "stripes", Color = Color3.fromRGB(255, 150, 40), Themes = {
+		{ floor = Color3.fromRGB(255, 232, 125), trim = Color3.fromRGB(225, 160, 15) },  -- лимонный
+		{ floor = Color3.fromRGB(255, 195, 145), trim = Color3.fromRGB(240, 115, 45) },  -- персиковый
+	} },
+	{ Name = "WAREHOUSE", Chair = "gamer", Reward = 200, Bonus = 750, Coin = 20, Pattern = "planks", Color = Color3.fromRGB(190, 110, 50), Themes = {
+		{ floor = Color3.fromRGB(225, 180, 125), trim = Color3.fromRGB(150, 90, 40) },   -- картонный
+		{ floor = Color3.fromRGB(170, 205, 215), trim = Color3.fromRGB(65, 120, 145) },  -- стальной
+	} },
+	{ Name = "SERVER ROOM", Chair = "turbo", Reward = 370, Bonus = 1430, Coin = 40, Pattern = "grid", Color = Color3.fromRGB(0, 170, 220), Themes = {
+		{ floor = Color3.fromRGB(62, 72, 128), trim = Color3.fromRGB(0, 225, 255) },     -- тёмно-синий с неоном
+		{ floor = Color3.fromRGB(84, 62, 138), trim = Color3.fromRGB(190, 100, 255) },   -- тёмно-фиолетовый с неоном
+	} },
+	{ Name = "ROOFTOP", Chair = "gold", Reward = 700, Bonus = 0, Coin = 75, Pattern = "dots", Color = Color3.fromRGB(235, 80, 150), Themes = {
+		{ floor = Color3.fromRGB(255, 175, 210), trim = Color3.fromRGB(230, 75, 140) },  -- розовый закат
+		{ floor = Color3.fromRGB(195, 170, 255), trim = Color3.fromRGB(120, 75, 220) },  -- лавандовый
+	} },
+}
+-- в какой зоне этап
+local function zoneOf(stage)
+	return math.clamp((stage - 1) // CONFIG.ZoneLength + 1, 1, #ZONES)
+end
+-- какое кресло нужно, чтобы ехать по этой зоне
+local function zoneChair(zone)
+	return CHAIR_BY_ID[ZONES[zone].Chair or "basic"]
+end
+
 ----------------------------------------------------------------
 -- RemoteEvent'ы и данные магазина для клиента (руками НЕ создавать)
 ----------------------------------------------------------------
@@ -158,6 +194,8 @@ local skipRemote = newRemote("SkipStage")
 local enterWorldRemote = newRemote("EnterWorld")
 local testBuyRemote = newRemote("TestBuy") -- работает только в Студии
 local languageRemote = newRemote("SetLanguage") -- "ru" или "en", выбор в настройках
+local coinRemote = newRemote("TakeCoin")       -- монетка на трассе: номер этапа и номер монетки
+local replayRemote = newRemote("ReplayZone")   -- пройти последнюю зону ещё раз ради монет
 
 local shopFolder = Instance.new("Folder")
 shopFolder.Name = "ChairShop"
@@ -177,6 +215,11 @@ for _, c in ipairs(CHAIRS) do
 	cfg:SetAttribute("DashCooldown", c.DashCooldown or 4)
 	cfg:SetAttribute("Shield", c.Shield or 0)
 	cfg:SetAttribute("ShieldCooldown", c.ShieldCooldown or 30)
+	for zone, z in ipairs(ZONES) do
+		if z.Chair == c.Id then
+			cfg:SetAttribute("OpensZone", zone)
+		end
+	end
 	cfg.Parent = shopFolder
 end
 shopFolder.Parent = ReplicatedStorage
@@ -219,6 +262,9 @@ publishList("Gifts", GIFTS, function(cfg, r)
 	cfg:SetAttribute("Coins", r.Coins or 0)
 	cfg:SetAttribute("Skips", r.Skips or 0)
 	cfg:SetAttribute("Seconds", r.Minutes * 60)
+end)
+publishList("Zones", ZONES, function(cfg, z)
+	cfg:SetAttribute("Chair", z.Chair or "basic")
 end)
 publishList("Worlds", WORLDS, function(cfg, w)
 	cfg:SetAttribute("DisplayName", w.Name)
@@ -301,6 +347,8 @@ local location = {}  -- [player] = 0 (лобби) или номер мира
 local lastDoorMsg = {} -- [player] = когда последний раз показали «мир закрыт»
 local giftClock = {}   -- [player] = когда последний раз прибавляли время для подарков
 local passes = {}      -- [player] = { [ключ товара] = true }: купленные навсегда товары
+local picked = {}      -- [player] = { [номер монетки] = true }: что уже собрано на этом этапе
+local coinSpots = {}   -- [этап] = { места монеток }
 
 local function fmt(n)
 	local s = tostring(math.floor(n))
@@ -425,7 +473,8 @@ local function respawnCFrame(loc, stage)
 	end
 	local pad = (stage > 0 and checkpointPads[stage]) or startPad
 	local top = pad.Position + Vector3.new(0, pad.Size.Y / 2 + 3.5, 0)
-	return CFrame.lookAt(top, top + Vector3.new(1, 0, 0))
+	-- Exit — куда от этой площадки идёт трасса (в градусах)
+	return CFrame.lookAt(top, top + CFrame.Angles(0, math.rad(pad:GetAttribute("Exit") or 0), 0) * Vector3.new(1, 0, 0))
 end
 
 local function teleport(player)
@@ -892,6 +941,31 @@ local function applyChair(player)
 	hum.JumpPower = def.Jump
 end
 
+-- Открыта ли игроку зона: есть ли у него нужное кресло или любое сильнее
+local function zoneOpen(player, d, zone)
+	local need = zoneChair(zone)
+	for _, c in ipairs(CHAIRS) do
+		if c.Order >= need.Order and ownsChair(player, d, c) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Если игрок едет на кресле слабее, чем нужно зоне, а сильное у него есть, пересаживаем
+local function matchChair(player, d)
+	local need = zoneChair(zoneOf(d.Stage + 1))
+	if currentChair(player, d).Order >= need.Order then return end
+	for i = #CHAIRS, need.Order, -1 do
+		if ownsChair(player, d, CHAIRS[i]) then
+			d.Equipped = CHAIRS[i].Id
+			applyChair(player)
+			notify(player, { "You are on the %s now: this zone needs it", CHAIRS[i].Name }, "good")
+			return
+		end
+	end
+end
+
 ----------------------------------------------------------------
 -- Доска рекордов (общая для всех серверов, работает после публикации)
 ----------------------------------------------------------------
@@ -973,6 +1047,8 @@ local function enterWorld(player, worldId)
 		return
 	end
 	setLocation(player, worldId)
+	matchChair(player, d)
+	refresh(player)
 	teleport(player)
 	if d.Stage > 0 then
 		notify(player, { "Continuing from checkpoint %d", d.Stage }, "good")
@@ -1023,17 +1099,50 @@ local function skipStage(player)
 		notify(player, "Skips only work on the track", "bad")
 	elseif d.Stage >= TOTAL_STAGES - 1 then
 		notify(player, "You have to beat the last stage yourself!", "bad")
+	elseif not zoneOpen(player, d, zoneOf(d.Stage + 1)) then
+		notify(player, { "This zone needs the %s or better", zoneChair(zoneOf(d.Stage + 1)).Name }, "bad")
 	elseif d.Skips <= 0 then
 		notify(player, "You are out of skips", "bad")
 	else
 		d.Skips -= 1
 		d.Stage += 1
+		picked[player] = nil
+		matchChair(player, d)
 		runStart[player] = nil
 		player:SetAttribute("RunStart", nil)
 		refresh(player)
 		teleport(player)
 		notify(player, { "Stage %d skipped. This run is not timed", d.Stage }, "good")
 	end
+end
+
+-- Пройти последнюю зону ещё раз: чекпоинты и монетки снова дают монеты
+local function replayZone(player)
+	local d = profiles[player]
+	if not d or location[player] ~= 1 or d.Stage < 1 then return end
+	local zone = zoneOf(d.Stage)
+	d.Stage = (zone - 1) * CONFIG.ZoneLength
+	picked[player] = nil
+	runStart[player] = nil
+	player:SetAttribute("RunStart", nil)
+	refresh(player)
+	teleport(player)
+	notify(player, { "Zone %d again: collect more coins!", zone }, "good")
+end
+
+-- Монетка на трассе. Проверяем, что игрок на этом этапе, рядом с ней и ещё её не брал
+local function takeCoin(player, stage, index)
+	local d = profiles[player]
+	if not d or location[player] ~= 1 or stage ~= d.Stage + 1 or type(index) ~= "number" then return end
+	local spot = coinSpots[stage] and coinSpots[stage][index]
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not spot or not hrp or (hrp.Position - spot).Magnitude > 45 then return end
+	picked[player] = picked[player] or {}
+	if picked[player][index] then return end
+	picked[player][index] = true
+	earn(player, d, ZONES[zoneOf(stage)].Coin)
+	player:SetAttribute("Coins", d.Coins)
 end
 
 local function onStartGate(player)
@@ -1046,12 +1155,16 @@ end
 local function onCheckpoint(player, i)
 	local d = profiles[player]
 	if not d or location[player] ~= 1 or i ~= d.Stage + 1 then return end -- только следующий по порядку
+	local zone = ZONES[zoneOf(i)]
+	if not zoneOpen(player, d, zoneOf(i)) then return end -- мимо закрытых ворот не считается
 
 	d.Stage = i
-	local reward = earn(player, d, CONFIG.CheckpointReward)
+	picked[player] = nil
+	local reward = earn(player, d, zone.Reward)
 
 	if i < TOTAL_STAGES and i % CONFIG.ZoneLength == 0 then
-		reward += earn(player, d, CONFIG.ZoneReward)
+		reward += earn(player, d, zone.Bonus)
+		matchChair(player, d)
 		refresh(player)
 		notify(player, { "Zone %d complete!   +%s coins", i // CONFIG.ZoneLength, fmt(reward) }, "good")
 		return
@@ -1092,6 +1205,7 @@ local function onCheckpoint(player, i)
 		local prof = profiles[player]
 		if prof and prof.Stage == TOTAL_STAGES then
 			prof.Stage = 0
+			picked[player] = nil
 			refresh(player)
 			goLobby(player)
 		end
@@ -1124,6 +1238,9 @@ decor.Parent = course
 local movers = Instance.new("Folder")
 movers.Name = "Movers"
 movers.Parent = course
+local coinsFolder = Instance.new("Folder") -- монетки на трассе
+coinsFolder.Name = "Coins"
+coinsFolder.Parent = course
 
 local W = CONFIG.TrackWidth
 local COLORS = {
@@ -1143,6 +1260,9 @@ local COLORS = {
 	plant = Color3.fromRGB(60, 160, 70),
 }
 
+-- Этап строится вдоль оси X от нуля, а потом все его детали разом ставятся на своё место в трассе.
+-- parts — детали этапа, pivots — центры моделей, coins — монетки, after — что достроить уже на месте
+local building: any = nil
 local function newPart(props, parent)
 	local p = Instance.new("Part")
 	p.Anchored = true
@@ -1151,7 +1271,13 @@ local function newPart(props, parent)
 	for k, v in pairs(props) do
 		p[k] = v
 	end
+	if props.CastShadow == nil and p.CanCollide == false and math.min(p.Size.X, p.Size.Y, p.Size.Z) < 1.2 then
+		p.CastShadow = false -- тонкие украшения без тени: телефону легче
+	end
 	p.Parent = parent or course
+	if building then
+		table.insert(building.parts, p)
+	end
 	return p
 end
 
@@ -1745,31 +1871,8 @@ plant(Vector3.new(-105, 0, -55))
 local cx, cy = 0, 0
 local buildingStage = 1
 
--- Трасса делится на зоны по ZoneLength этапов. У каждой зоны своё название и свои цвета пола
-local ZONES = {
-	{ Name = "RECEPTION", Color = Color3.fromRGB(60, 200, 90), Themes = {
-		{ floor = Color3.fromRGB(120, 195, 255), trim = Color3.fromRGB(40, 115, 230) },  -- голубой
-		{ floor = Color3.fromRGB(130, 230, 170), trim = Color3.fromRGB(30, 160, 95) },   -- мятный
-	} },
-	{ Name = "OPEN OFFICE", Color = Color3.fromRGB(255, 150, 40), Themes = {
-		{ floor = Color3.fromRGB(255, 232, 125), trim = Color3.fromRGB(225, 160, 15) },  -- лимонный
-		{ floor = Color3.fromRGB(255, 195, 145), trim = Color3.fromRGB(240, 115, 45) },  -- персиковый
-	} },
-	{ Name = "WAREHOUSE", Color = Color3.fromRGB(190, 110, 50), Themes = {
-		{ floor = Color3.fromRGB(225, 180, 125), trim = Color3.fromRGB(150, 90, 40) },   -- картонный
-		{ floor = Color3.fromRGB(170, 205, 215), trim = Color3.fromRGB(65, 120, 145) },  -- стальной
-	} },
-	{ Name = "SERVER ROOM", Color = Color3.fromRGB(0, 170, 220), Themes = {
-		{ floor = Color3.fromRGB(62, 72, 128), trim = Color3.fromRGB(0, 225, 255) },     -- тёмно-синий с неоном
-		{ floor = Color3.fromRGB(84, 62, 138), trim = Color3.fromRGB(190, 100, 255) },   -- тёмно-фиолетовый с неоном
-	} },
-	{ Name = "ROOFTOP", Color = Color3.fromRGB(235, 80, 150), Themes = {
-		{ floor = Color3.fromRGB(255, 175, 210), trim = Color3.fromRGB(230, 75, 140) },  -- розовый закат
-		{ floor = Color3.fromRGB(195, 170, 255), trim = Color3.fromRGB(120, 75, 220) },  -- лавандовый
-	} },
-}
 local function stageTheme()
-	local zone = ZONES[math.min(#ZONES, (buildingStage - 1) // CONFIG.ZoneLength + 1)]
+	local zone = ZONES[zoneOf(buildingStage)]
 	return zone.Themes[(buildingStage - 1) % #zone.Themes + 1]
 end
 
@@ -1785,21 +1888,49 @@ local function slab(len, opts)
 		Material = opts.material or Enum.Material.SmoothPlastic,
 	})
 	if not opts.name then
-		-- обычный пол: светлая клетка (по ней видно скорость), яркие полосы по краям и бортик снизу
+		-- обычный пол: рисунок зоны (по нему видно скорость), яркие полосы по краям и бортик снизу
+		local pattern = ZONES[zoneOf(buildingStage)].Pattern
+		local light = theme.floor:Lerp(Color3.new(1, 1, 1), theme.floor.G < 0.4 and 0.12 or 0.38)
+		local function tile(x, z, sizeX, sizeZ, color, material)
+			newPart({
+				Name = "FloorTile", Size = Vector3.new(sizeX, 0.04, sizeZ), CFrame = CFrame.new(cx + x, cy, z), Color = color or light,
+				Material = material or Enum.Material.SmoothPlastic, CanCollide = false, CastShadow = false,
+			}, decor)
+		end
 		local rows = math.max(1, math.floor(len / 8 + 0.5))
-		local cols = math.max(1, math.floor(width / 8 + 0.5))
-		for r = 1, rows do
-			for c = 1, cols do
-				if (r + c) % 2 == 0 then
+		local step = len / rows
+		if pattern == "stripes" then -- ковровые полосы поперёк
+			for row = 1, rows, 2 do
+				tile((row - 0.5) * step, 0, step * 0.6, width - 6)
+			end
+		elseif pattern == "planks" then -- доски вдоль дороги
+			for k = -2, 2 do
+				tile(len / 2, k * width / 5.4, len, width / 5.4 - 1.2, k % 2 == 0 and light or theme.floor:Lerp(theme.trim, 0.18))
+			end
+		elseif pattern == "grid" then -- светящаяся сетка
+			for row = 1, rows do
+				tile((row - 0.5) * step, 0, 0.35, width - 2, theme.trim, Enum.Material.Neon)
+			end
+			for k = -1, 1 do
+				tile(len / 2, k * width / 4, len, 0.35, theme.trim, Enum.Material.Neon)
+			end
+		elseif pattern == "dots" then -- круги
+			for row = 1, rows do
+				for k = -1, 1 do
 					newPart({
-						Name = "FloorTile",
-						Size = Vector3.new(len / rows, 0.04, width / cols),
-						CFrame = CFrame.new(cx + (r - 0.5) * len / rows, cy, (c - 0.5) * width / cols - width / 2),
-						Color = theme.floor:Lerp(Color3.new(1, 1, 1), theme.floor.G < 0.4 and 0.12 or 0.38),
-						Material = Enum.Material.SmoothPlastic,
-						CanCollide = false,
-						CastShadow = false,
+						Name = "FloorTile", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.05, 6, 6),
+						CFrame = CFrame.new(cx + (row - 0.5) * step, cy, (k + (row % 2 == 0 and 0.25 or -0.25)) * width / 3.4) * CFrame.Angles(0, 0, math.rad(90)),
+						Color = light, Material = Enum.Material.SmoothPlastic, CanCollide = false, CastShadow = false,
 					}, decor)
+				end
+			end
+		else -- клетка
+			local cols = math.max(1, math.floor(width / 8 + 0.5))
+			for row = 1, rows do
+				for c = 1, cols do
+					if (row + c) % 2 == 0 then
+						tile((row - 0.5) * step, (c - 0.5) * width / cols - width / 2, step, width / cols)
+					end
 				end
 			end
 		end
@@ -2327,6 +2458,7 @@ local function hills(count)
 			w.Color = stageTheme().trim
 			w.Material = Enum.Material.SmoothPlastic
 			w.Parent = course
+			table.insert(building.parts, w)
 		end
 		slope(startX + 9.5, 90)
 		newPart({
@@ -2439,6 +2571,491 @@ local function ferry(count, amplitude, period)
 	cx += 4
 end
 
+----------------------------------------------------------------
+-- НОВЫЕ ЛОВУШКИ. Так же, как старые, строятся от «курсора» cx, cy вдоль оси X.
+-- Детали внутри движущейся детали (rider) ездят вместе с ней.
+----------------------------------------------------------------
+local make = {}
+do
+	local G = 196.2 -- сила тяжести в Roblox
+	local function desk(len, opts)
+		opts = opts or {}
+		local part = slab(len, { name = "Desk", width = opts.width, color = opts.color or COLORS.desk, material = opts.material or Enum.Material.Wood })
+		if not opts.bare then
+			deskLegs(part)
+		end
+		return part
+	end
+	local function kind(part, name, attributes)
+		part:SetAttribute("Kind", name)
+		for k, v in pairs(attributes or {}) do
+			part:SetAttribute(k, v)
+		end
+		return part
+	end
+	-- стрелка-уголок на полу или на горке; c — место, остриём вдоль +X
+	local function chevron(c, size, color)
+		for _, side in ipairs({ -1, 1 }) do
+			newPart({ Name = "Arrow", Size = Vector3.new(size, 0.08, size * 0.28), Color = color, Material = Enum.Material.Neon, CanCollide = false,
+				CFrame = c * CFrame.new(0, 0, side * size * 0.33) * CFrame.Angles(0, math.rad(45) * side, 0) }, decor)
+		end
+	end
+	make.chevron = chevron
+
+	-- Монетка на трассе; y — высота центра
+	function make.coin(x, y, z)
+		local stageCoins = building.coins
+		if #stageCoins >= CONFIG.CoinsPerStage then return end
+		local c = newPart({ Name = "Coin", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 3.4, 3.4), CFrame = CFrame.new(x, y, z),
+			Color = Color3.fromRGB(255, 200, 40), Material = Enum.Material.SmoothPlastic, CanCollide = false, CanTouch = false, CanQuery = false,
+			CastShadow = false }, coinsFolder)
+		newPart({ Name = "CoinInner", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.75, 2.2, 2.2), CFrame = CFrame.new(x, y, z),
+			Color = Color3.fromRGB(255, 238, 120), Material = Enum.Material.Neon, CanCollide = false, CanTouch = false, CanQuery = false,
+			CastShadow = false }, c)
+		table.insert(stageCoins, c)
+		c:SetAttribute("Stage", buildingStage)
+		c:SetAttribute("Index", #stageCoins)
+	end
+	-- дорожка из монеток по дуге прыжка
+	local function coinArc(x, y, z, length, height, count)
+		for k = 1, count do
+			local t = k / (count + 1)
+			make.coin(x + length * t, y + 2.6 + height * 4 * t * (1 - t), z)
+		end
+	end
+
+	-- Табличка над началом этапа: коротко, что здесь делать
+	function make.hint(text)
+		local x = cx + 3
+		for _, sz in ipairs({ -1, 1 }) do
+			newPart({ Name = "HintPost", Size = Vector3.new(1.2, 20, 1.2), CFrame = CFrame.new(x, cy + 10, sz * (W / 2 + 1)), Color = COLORS.metal,
+				Material = Enum.Material.Metal, CanCollide = false }, decor)
+		end
+		newPart({ Name = "HintBeam", Size = Vector3.new(1, 1, W + 3), CFrame = CFrame.new(x, cy + 20, 0), Color = COLORS.metal,
+			Material = Enum.Material.Metal, CanCollide = false }, decor)
+		local board = newPart({ Name = "HintBoard", Size = Vector3.new(0.6, 5, 28), CFrame = CFrame.new(x - 0.8, cy + 17.2, 0),
+			Color = COLORS.dark, CanCollide = false }, decor)
+		newPart({ Name = "HintFrame", Size = Vector3.new(0.5, 5.8, 28.8), CFrame = CFrame.new(x - 0.6, cy + 17.2, 0),
+			Color = stageTheme().trim, Material = Enum.Material.Neon, CanCollide = false }, decor)
+		sign(board, Enum.NormalId.Left, text, Color3.fromRGB(255, 235, 120))
+	end
+
+	-- Угадай дверь: в каждой стене три двери, открывается только одна
+	function make.doors(rows)
+		local startX = cx
+		slab(rows * 24 + 8)
+		local colors = { Color3.fromRGB(255, 95, 120), Color3.fromRGB(70, 150, 255), Color3.fromRGB(255, 190, 40) }
+		for r = 1, rows do
+			local px = startX + r * 24 - 8
+			local good = math.random(-1, 1)
+			for _, wall in ipairs({ { -W / 2, -21 }, { -11, -5 }, { 5, 11 }, { 21, W / 2 } }) do
+				newPart({ Name = "DoorWall", Size = Vector3.new(1.6, 9, wall[2] - wall[1]), CFrame = CFrame.new(px, cy + 4.5, (wall[1] + wall[2]) / 2),
+					Color = Color3.fromRGB(245, 245, 250) })
+			end
+			newPart({ Name = "DoorWall", Size = Vector3.new(1.6, 4, W), CFrame = CFrame.new(px, cy + 11, 0), Color = Color3.fromRGB(245, 245, 250) })
+			newPart({ Name = "DoorTrim", Size = Vector3.new(2.2, 0.8, W + 0.6), CFrame = CFrame.new(px, cy + 13.3, 0), Color = stageTheme().trim, CanCollide = false }, decor)
+			for k = -1, 1 do
+				local door = kind(newPart({ Name = "Door", Size = Vector3.new(0.9, 9, 10), CFrame = CFrame.new(px, cy + 4.5, k * 16),
+					Color = colors[(r + k) % 3 + 1] }, movers), "Door", { Real = k == good })
+				newPart({ Name = "DoorPanel", Size = Vector3.new(1.1, 6.6, 7), CFrame = CFrame.new(px, cy + 4.8, k * 16),
+					Color = colors[(r + k) % 3 + 1]:Lerp(Color3.new(1, 1, 1), 0.35), CanCollide = false }, door)
+				newPart({ Name = "DoorKnob", Shape = Enum.PartType.Ball, Size = Vector3.new(1.2, 1.2, 1.2), CFrame = CFrame.new(px - 0.8, cy + 4.3, k * 16 + 3.8),
+					Color = Color3.fromRGB(255, 225, 120), CanCollide = false }, door)
+			end
+		end
+	end
+
+	-- Огромная клавиатура: клавиша проваливается через hold секунд после того, как на неё наехали.
+	-- holes = true убирает часть клавиш
+	function make.keys(rows, hold, holes)
+		local size, step = 10.4, 12.2
+		local colors = { Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 170, 190), Color3.fromRGB(150, 215, 255), Color3.fromRGB(255, 225, 130) }
+		for row = 1, rows do
+			cx += step - size
+			for k = 1, 4 do
+				if not (holes and (row * 3 + k * 5) % 4 == 0) then
+					local at = CFrame.new(cx + size / 2, cy - 0.9, (k - 2.5) * step)
+					local color = colors[(row * 2 + k) % #colors + 1]
+					local key = kind(newPart({ Name = "FallTile", Size = Vector3.new(size, 1.8, size), CFrame = at,
+						Color = color:Lerp(COLORS.dark, 0.25) }, movers), "FallTile", { Hold = hold })
+					newPart({ Name = "KeyCap", Size = Vector3.new(size - 2, 0.3, size - 2), CFrame = at * CFrame.new(0, 0.85, 0), Color = color,
+						CanCollide = false }, key)
+				end
+			end
+			cx += size
+		end
+		cx += step - size
+	end
+
+	-- Погоня: огромный рулон катится следом; build строит препятствия по дороге.
+	-- speed — скорость рулона, delay — фора в секундах
+	function make.chase(speed, delay, build)
+		local startX, startY = cx, cy
+		slab(22)
+		chevron(CFrame.new(startX + 14, cy + 0.06, 0), 6, Color3.fromRGB(255, 70, 70))
+		build()
+		local at = CFrame.new(startX + 3, startY + 22, 0) * CFrame.Angles(0, math.rad(90), 0)
+		local roll = kind(hazard({ Name = "Chaser", Shape = Enum.PartType.Cylinder, Size = Vector3.new(W - 4, 12, 12), CFrame = at,
+			Color = Color3.fromRGB(248, 244, 232), Material = Enum.Material.SmoothPlastic }), "Chaser",
+			{ Speed = speed, Delay = delay, Drop = 16, Trigger = 12, Dist = cx - startX - 9 })
+		for k = 0, 3 do -- полосы, чтобы было видно, как он катится
+			newPart({ Name = "ChaserStripe", Size = Vector3.new(W - 3.6, 0.6, 1.6), CFrame = at * CFrame.Angles(math.rad(k * 90), 0, 0) * CFrame.new(0, 5.8, 0),
+				Color = COLORS.danger, CanCollide = false }, roll)
+		end
+		for _, side in ipairs({ -1, 1 }) do
+			newPart({ Name = "ChaserCap", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 5, 5), CFrame = at * CFrame.new(side * (W / 2 - 1.9), 0, 0),
+				Color = Color3.fromRGB(150, 105, 65), CanCollide = false }, roll)
+			newPart({ Name = "ChaserPost", Size = Vector3.new(2, 30, 2), CFrame = CFrame.new(startX + 3, startY + 14, side * (W / 2 + 1.5)),
+				Color = COLORS.metal, Material = Enum.Material.Metal, CanCollide = false }, decor)
+		end
+		newPart({ Name = "ChaserBeam", Size = Vector3.new(2, 2, W + 5), CFrame = CFrame.new(startX + 3, startY + 29.5, 0),
+			Color = COLORS.danger, CanCollide = false }, decor)
+	end
+
+	-- Пушка: наехал на круг и полетел через пропасть dist, на rise выше
+	function make.cannon(dist, rise, lanes)
+		local startX, startY = cx, cy
+		slab(24)
+		local apex = 17
+		local up = math.sqrt(2 * G * (rise + apex))
+		local flight = up / G + math.sqrt(2 * apex / G)
+		local forward = (6 + dist + 15) / flight
+		for _, lane in ipairs(lanes or { -1, 0, 1 }) do
+			local z = lane * W / 3
+			newPart({ Name = "CannonRing", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 13, 13), CFrame = CFrame.new(startX + 18, cy + 0.2, z) * VERTICAL,
+				Color = Color3.new(1, 1, 1), CanCollide = false }, decor)
+			kind(newPart({ Name = "Cannon", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 11.5, 11.5), CFrame = CFrame.new(startX + 18, cy + 0.3, z) * VERTICAL,
+				Color = Color3.fromRGB(60, 220, 255), Material = Enum.Material.Neon, CanCollide = false }, movers), "Cannon",
+				{ Power = up, Forward = forward, Time = flight })
+			chevron(CFrame.new(startX + 17, cy + 0.68, z), 4, Color3.new(1, 1, 1))
+			chevron(CFrame.new(startX + 20, cy + 0.68, z), 4, Color3.new(1, 1, 1))
+		end
+		for k = 1, 4 do
+			local t = flight * k / 5
+			make.coin(startX + 18 + forward * t, startY + 3 + up * t - G / 2 * t * t, 0)
+		end
+		cx += dist
+		cy += rise
+		desk(30)
+	end
+
+	-- Трюк: полоса ускорения, а в конце одна пушка посередине
+	function make.stunt(dist)
+		local startX = cx
+		slab(30)
+		kind(newPart({ Name = "Boost", Size = Vector3.new(16, 0.2, W - 8), CFrame = CFrame.new(startX + 14, cy + 0.1, 0), Color = Color3.fromRGB(70, 235, 130),
+			Material = Enum.Material.Neon, Transparency = 0.25, CanCollide = false }, movers), "Boost", { Mult = 2.1, Time = 1 })
+		for k = 0, 2 do
+			for _, z in ipairs({ -14, 0, 14 }) do
+				chevron(CFrame.new(startX + 9 + k * 5, cy + 0.26, z), 5, Color3.new(1, 1, 1))
+			end
+		end
+		make.cannon(dist, 0, { 0 })
+	end
+
+	-- Горка: катишься вниз с разгоном push и объезжаешь столбы. drop — на сколько спускаемся
+	function make.slide(len, drop, push, rows)
+		slab(12)
+		local long, tilt = math.sqrt(len * len + drop * drop), math.atan2(drop, len)
+		local width = W - 6
+		local mid = CFrame.new(cx + len / 2, cy - drop / 2, 0) * CFrame.Angles(0, 0, -tilt)
+		local belt = newPart({ Name = "Slide", Size = Vector3.new(long + 1.2, 2, width), CFrame = mid * CFrame.new(0, -1, 0), Color = stageTheme().floor }, movers)
+		kind(belt, "Conveyor", { Push = Vector3.new(math.cos(tilt), -math.sin(tilt), 0) * push })
+		for _, side in ipairs({ -1, 1 }) do
+			newPart({ Name = "Rail", Size = Vector3.new(long, 3.4, 1.4), CFrame = mid * CFrame.new(0, 0.7, side * width / 2), Color = stageTheme().trim })
+		end
+		for x = -long / 2 + 6, long / 2 - 4, 12 do
+			for _, z in ipairs({ -11, 11 }) do
+				chevron(mid * CFrame.new(x, 0.05, z), 6, stageTheme().trim)
+			end
+		end
+		local lanes = { { -13, 0 }, { 0, 13 }, { -13, 13 }, { -7, 7 } }
+		for row = 1, rows do
+			local x = -long / 2 + long * row / (rows + 0.8)
+			for _, z in ipairs(lanes[(row - 1) % #lanes + 1]) do
+				local at = mid * CFrame.new(x, 0, z)
+				hazard({ Name = "Pole", Shape = Enum.PartType.Cylinder, Size = Vector3.new(7, 3.6, 3.6), CFrame = CFrame.new(at.Position + Vector3.new(0, 3, 0)) * VERTICAL,
+					Color = COLORS.danger, Material = Enum.Material.SmoothPlastic })
+				newPart({ Name = "PoleStripe", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.6, 3.7, 3.7), CFrame = CFrame.new(at.Position + Vector3.new(0, 4, 0)) * VERTICAL,
+					Color = Color3.new(1, 1, 1), CanCollide = false }, decor)
+			end
+			local free = ({ 13, -13, 0, 0 })[(row - 1) % 4 + 1]
+			local spot = (mid * CFrame.new(x, 0, free)).Position
+			make.coin(spot.X, spot.Y + 2.8, spot.Z)
+		end
+		cx += len
+		cy -= drop
+		slab(16)
+	end
+
+	-- Вентиляция: поток воздуха держит в воздухе, перелетаешь от одного к другому
+	function make.vents(count, spacing, rise)
+		slab(16)
+		for k = 1, count do
+			local x = cx + spacing * (k - 0.5) + 1
+			local z = ({ 0, 6, 0, -6 })[(k - 1) % 4 + 1] -- потоки стоят почти вплотную: в промежутке падаешь
+			local top, bottom = cy + rise * k + 2, cy - 16
+			local vent = kind(newPart({ Name = "Vent", Shape = Enum.PartType.Cylinder, Size = Vector3.new(top - bottom, 17, 17),
+				CFrame = CFrame.new(x, (top + bottom) / 2, z) * VERTICAL, Color = Color3.fromRGB(190, 240, 255), Material = Enum.Material.SmoothPlastic,
+				Transparency = 0.82, CanCollide = false, CastShadow = false }, movers), "Vent")
+			local wind = Instance.new("ParticleEmitter")
+			wind.Rate = 9
+			wind.Lifetime = NumberRange.new(1, 1.4)
+			wind.Speed = NumberRange.new(16, 22)
+			wind.EmissionDirection = Enum.NormalId.Right
+			wind.Size = NumberSequence.new(0.7)
+			wind.Transparency = NumberSequence.new(0.3, 1)
+			wind.Parent = vent
+			newPart({ Name = "FanRing", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.4, 19, 19), CFrame = CFrame.new(x, bottom - 1.4, z) * VERTICAL,
+				Color = stageTheme().trim, CanCollide = false }, decor)
+			newPart({ Name = "FanHole", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.5, 16, 16), CFrame = CFrame.new(x, bottom - 1.3, z) * VERTICAL,
+				Color = COLORS.dark, CanCollide = false }, decor)
+			local fan = Instance.new("Model")
+			fan.Name = "Fan"
+			for b = 0, 2 do
+				newPart({ Name = "FanBlade", Size = Vector3.new(14, 0.3, 2.6), CFrame = CFrame.new(x, bottom + 0.1, z) * CFrame.Angles(0, math.rad(b * 60), 0),
+					Color = Color3.fromRGB(225, 235, 245), CanCollide = false }, fan)
+			end
+			fan.WorldPivot = CFrame.new(x, bottom, z)
+			fan:SetAttribute("SpinSpeed", 420)
+			fan.Parent = decor
+			building.pivots[fan] = fan.WorldPivot
+			make.coin(x, top + 0.5, z)
+			make.coin(x, top - 5, z)
+		end
+		cx += count * spacing + 3
+		cy += count * rise
+		slab(18)
+	end
+
+	-- Винтовая лестница вокруг огромной кружки: полтора оборота
+	function make.spiral(rise, dir)
+		slab(10)
+		local steps, radius = 19, 19
+		local center = cx + radius + 8
+		local top = (steps - 1) * rise
+		newPart({ Name = "MugBody", Shape = Enum.PartType.Cylinder, Size = Vector3.new(top + 22, 20, 20), CFrame = CFrame.new(center, cy + top / 2 - 5, 0) * VERTICAL,
+			Color = Color3.fromRGB(255, 255, 255), CanCollide = false }, decor)
+		for k = 0, 2 do
+			newPart({ Name = "MugStripe", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3.4, 20.3, 20.3), CFrame = CFrame.new(center, cy + top * k / 2, 0) * VERTICAL,
+				Color = PASTEL[k + 1], CanCollide = false }, decor)
+		end
+		newPart({ Name = "Coffee", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 18, 18), CFrame = CFrame.new(center, cy + top + 6.1 - 0.05, 0) * VERTICAL,
+			Color = COLORS.coffee, CanCollide = false }, decor)
+		for k = 0, steps - 1 do
+			local around = CFrame.new(center, cy + k * rise, 0) * CFrame.Angles(0, math.pi + dir * math.rad(30) * k, 0)
+			newPart({ Name = "Step", Size = Vector3.new(14, 1.6, 7.4), CFrame = around * CFrame.new(radius, -0.8, 0), Color = PASTEL[k % #PASTEL + 1] })
+			newPart({ Name = "StepEdge", Size = Vector3.new(14.4, 0.6, 7.8), CFrame = around * CFrame.new(radius, -1.8, 0), Color = Color3.new(1, 1, 1), CanCollide = false }, decor)
+			if k % 3 == 1 then
+				local p = (around * CFrame.new(radius, 0, 0)).Position
+				make.coin(p.X, p.Y + 3, p.Z)
+			end
+		end
+		cx = center + radius + 8
+		cy += top
+	end
+
+	-- Грузовые лифты: по два рядом, ходят по очереди
+	function make.lift(count, rise)
+		for _ = 1, count do
+			cx += 2
+			for side = 0, 1 do
+				local at = CFrame.new(cx + 9, cy - 0.8, side == 0 and -12.5 or 12.5)
+				local plate = kind(newPart({ Name = "Lift", Size = Vector3.new(18, 1.6, 21), CFrame = at, Color = Color3.fromRGB(255, 205, 60),
+					Material = Enum.Material.DiamondPlate }, movers), "Lift", { Rise = rise, Period = 7, Phase = side * 0.5 })
+				newPart({ Name = "LiftEdge", Size = Vector3.new(18.4, 0.7, 21.4), CFrame = at * CFrame.new(0, -0.6, 0), Color = COLORS.dark, CanCollide = false }, plate)
+				newPart({ Name = "LiftRail", Size = Vector3.new(1.4, rise + 14, 1.4), CFrame = at * CFrame.new(0, rise / 2 - 5, (side == 0 and -1 or 1) * 11.4),
+					Color = COLORS.metal, Material = Enum.Material.Metal, CanCollide = false }, decor)
+			end
+			make.coin(cx + 9, cy + rise + 3, -12.5)
+			make.coin(cx + 9, cy + rise + 3, 12.5)
+			cx += 20
+			cy += rise
+			slab(20)
+		end
+	end
+
+	local function crate(c, size, colorIndex)
+		local colors = { Color3.fromRGB(215, 165, 105), Color3.fromRGB(200, 145, 85), Color3.fromRGB(228, 182, 125) }
+		newPart({ Name = "Crate", Size = size, CFrame = c, Color = colors[colorIndex % 3 + 1], Material = Enum.Material.WoodPlanks })
+		newPart({ Name = "CrateTape", Size = Vector3.new(size.X + 0.2, size.Y + 0.06, size.Z * 0.22), CFrame = c, Color = Color3.fromRGB(245, 225, 175), CanCollide = false }, decor)
+	end
+
+	-- Стены из коробок высотой height: одним прыжком не запрыгнуть
+	function make.boxes(count, height)
+		local startX = cx
+		slab(count * 27 + 8)
+		for row = 1, count do
+			local px = startX + row * 27 - 8
+			for k = 1, 4 do
+				crate(CFrame.new(px, cy + height / 2, (k - 2.5) * 12), Vector3.new(10, height, 11.8), row + k)
+			end
+			coinArc(px - 11, cy + height * 0.5, (row % 3 - 1) * 12, 20, height * 0.5, 2)
+		end
+	end
+
+	-- Широкие пропасти (для двойного прыжка или рывка): монетки показывают дугу полёта
+	function make.wideGaps(count, gap, deskLen)
+		slab(14)
+		for k = 1, count do
+			coinArc(cx - 2, cy, ({ 0, -10, 10 })[(k - 1) % 3 + 1], gap + 4, 7, 3)
+			cx += gap
+			desk(deskLen, { color = COLORS.desk:Lerp(stageTheme().trim, 0.35) })
+		end
+	end
+
+	-- Башни из коробок разной высоты
+	function make.towers(count, gap, size)
+		local heights = { 3, 10, 5, 13, 6, 14, 4 }
+		for k = 1, count do
+			cx += gap
+			for side = -1, 1, 2 do
+				local h = heights[(k + (side == 1 and 0 or 0) - 1) % #heights + 1] - (side == 1 and 1.5 or 0)
+				crate(CFrame.new(cx + size / 2, cy + h / 2 - 5, side * 9), Vector3.new(size, h + 10, size), k + side)
+			end
+			local h = heights[(k - 1) % #heights + 1]
+			make.coin(cx + size / 2, cy + h + 2.8, (k % 2 == 0) and -9 or 9)
+			cx += size
+		end
+		cx += gap
+	end
+
+	-- Потоп: кофе поднимается, надо успеть забраться по полкам наверх. speed — studs в секунду
+	function make.flood(levels, rise, gap, len, speed)
+		local startX, startY = cx, cy
+		slab(20)
+		for k = 1, levels do
+			cx += gap
+			cy += rise
+			desk(len, { width = 34, color = PASTEL[k % #PASTEL + 1], material = Enum.Material.SmoothPlastic })
+			make.coin(cx - len / 2, cy + 2.8, (k % 2 == 0) and -9 or 9)
+		end
+		local long, base = cx - startX + 8, startY - 16
+		local top = cy - 3
+		local flood = kind(hazard({ Name = "Flood", Size = Vector3.new(long, 8, W + 26), CFrame = CFrame.new(startX + long / 2, base - 4, 0),
+			Color = COLORS.coffee, Material = Enum.Material.SmoothPlastic, Transparency = 0.12 }), "Flood",
+			{ Rise = top - base, Speed = speed, Trigger = 16 - long / 2 })
+		newPart({ Name = "FloodFoam", Size = Vector3.new(long, 0.4, W + 26), CFrame = CFrame.new(startX + long / 2, base + 0.1, 0),
+			Color = Color3.fromRGB(205, 165, 120), CanCollide = false, Transparency = 0.1 }, flood)
+	end
+
+	-- Ворота с таймером: жёлтая полоса открывает их на open секунд, потом они закрываются
+	function make.shutters(count, run, open)
+		for _ = 1, count do
+			local startX = cx
+			slab(run + 18)
+			local doorX = startX + 8 + run
+			newPart({ Name = "Plate", Size = Vector3.new(5, 0.3, W - 2), CFrame = CFrame.new(startX + 8, cy + 0.15, 0), Color = Color3.fromRGB(255, 210, 0),
+				Material = Enum.Material.Neon, CanCollide = false }, decor)
+			for x = startX + 18, doorX - 8, 9 do
+				chevron(CFrame.new(x, cy + 0.06, 0), 7, Color3.fromRGB(255, 210, 0))
+			end
+			local side = (W - 22) / 2
+			for _, sz in ipairs({ -1, 1 }) do
+				newPart({ Name = "ShutterWall", Size = Vector3.new(2.4, 26, side), CFrame = CFrame.new(doorX, cy + 13, sz * (11 + side / 2)), Color = stageTheme().floor:Lerp(COLORS.dark, 0.4) })
+				newPart({ Name = "ShutterPost", Size = Vector3.new(3, 26, 1.4), CFrame = CFrame.new(doorX, cy + 13, sz * 11.4), Color = Color3.fromRGB(255, 210, 0),
+					Material = Enum.Material.Neon, CanCollide = false }, decor)
+			end
+			newPart({ Name = "ShutterWall", Size = Vector3.new(2.4, 14, 22), CFrame = CFrame.new(doorX, cy + 19, 0), Color = stageTheme().floor:Lerp(COLORS.dark, 0.4) })
+			local at = CFrame.new(doorX, cy + 6, 0)
+			local shutter = kind(newPart({ Name = "Shutter", Size = Vector3.new(1.2, 12, 22), CFrame = at, Color = Color3.fromRGB(200, 205, 215),
+				Material = Enum.Material.Metal }, movers), "Shutter", { Lead = run, Open = open, Rise = 12 })
+			for y = -4.5, 4.5, 3 do
+				newPart({ Name = "ShutterLine", Size = Vector3.new(1.4, 0.5, 22), CFrame = at * CFrame.new(0, y, 0), Color = COLORS.danger, CanCollide = false }, shutter)
+			end
+			make.coin(startX + 8 + run * 0.4, cy + 2.8, 0)
+			make.coin(startX + 8 + run * 0.75, cy + 2.8, 0)
+		end
+	end
+
+	-- Секретный код: на пару секунд загорается безопасный путь, неверные плитки проваливаются
+	function make.memory(rows)
+		slab(12)
+		local column = math.random(-1, 1)
+		for row = 1, rows do
+			cx += 1.6
+			for k = -1, 1 do
+				local at = CFrame.new(cx + 6, cy - 0.8, k * 13.6)
+				local tile = kind(newPart({ Name = "Memory", Size = Vector3.new(12, 1.6, 12), CFrame = at, Color = Color3.fromRGB(70, 110, 210) }, movers),
+					"Memory", { Good = k == column, Period = 5.5 })
+				newPart({ Name = "TileFrame", Size = Vector3.new(12.4, 0.6, 12.4), CFrame = at * CFrame.new(0, -0.7, 0), Color = Color3.fromRGB(0, 225, 255),
+					Material = Enum.Material.Neon, CanCollide = false }, tile)
+			end
+			if row % 2 == 1 then
+				make.coin(cx + 6, cy + 2.8, column * 13.6)
+			end
+			cx += 12
+			local nextColumn = column + (row % 2 == 1 and 1 or -1) * (math.random(2) == 1 and 1 or -1)
+			column = math.clamp(nextColumn, -1, 1)
+		end
+		cx += 1.6
+	end
+
+	-- Лазерная стена: пройти её можно только со щитом. Синий круг перед ней заряжает щит
+	function make.curtain(count)
+		for _ = 1, count do
+			local startX = cx
+			slab(46)
+			newPart({ Name = "ChargerRing", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 15, 15), CFrame = CFrame.new(startX + 11, cy + 0.2, 0) * VERTICAL,
+				Color = Color3.new(1, 1, 1), CanCollide = false }, decor)
+			kind(newPart({ Name = "Charger", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 13, 13), CFrame = CFrame.new(startX + 11, cy + 0.3, 0) * VERTICAL,
+				Color = Color3.fromRGB(70, 150, 255), Material = Enum.Material.Neon, CanCollide = false }, movers), "Charger")
+			local wallX = startX + 28
+			local wide, deep = W + 56, 32 -- стена шире дороги и уходит вниз, чтобы её нельзя было облететь
+			hazard({ Name = "Curtain", Size = Vector3.new(0.6, 27 + deep, wide), CFrame = CFrame.new(wallX, cy + (27 - deep) / 2, 0), Color = Color3.fromRGB(255, 50, 150),
+				Material = Enum.Material.Neon, Transparency = 0.45 })
+			for y = 1.5 - 7 * 4, 26, 3.5 do
+				newPart({ Name = "CurtainBeam", Size = Vector3.new(0.8, 0.5, wide), CFrame = CFrame.new(wallX, cy + y, 0), Color = Color3.fromRGB(255, 190, 225),
+					Material = Enum.Material.Neon, CanCollide = false }, decor)
+			end
+			for _, sz in ipairs({ -1, 1 }) do
+				newPart({ Name = "CurtainPost", Size = Vector3.new(2.4, 28 + deep, 2.4), CFrame = CFrame.new(wallX, cy + (28 - deep) / 2, sz * (wide / 2 + 1)), Color = COLORS.dark, CanCollide = false }, decor)
+			end
+		end
+	end
+
+	-- Монетки, которые не расставили ловушки: на полу, подальше от опасного
+	function make.fillCoins(x0)
+		local need = CONFIG.CoinsPerStage - #building.coins
+		local zs = { -12, 0, 12, 0, 6, -6 }
+		local function floorAt(x, z)
+			local top = nil
+			for _, p in ipairs(building.parts) do
+				local walkable = p.Parent == course or p.Name == "Ferry" or p.Name == "Blinker" or p.Name == "Conveyor" or p.Name == "FallTile"
+				if walkable and p:IsA("Part") and p.CanCollide and p.CFrame.LookVector.Z < -0.99 and p.Shape ~= Enum.PartType.Cylinder
+					and math.abs(x - p.Position.X) < p.Size.X / 2 - 1.2 and math.abs(z - p.Position.Z) < p.Size.Z / 2 - 1.2 then
+					top = math.max(top or -math.huge, p.Position.Y + p.Size.Y / 2)
+				end
+			end
+			return top
+		end
+		local function danger(x, z)
+			for _, p in ipairs(building.parts) do
+				if p.Parent == hazards and not p:GetAttribute("Kind") and p.Name ~= "Curtain" and p.Name ~= "Hurdle" then
+					if math.abs(x - p.Position.X) < p.Size.Y / 2 + 2.5 and math.abs(z - p.Position.Z) < p.Size.Z / 2 + 2.5 then
+						return true
+					end
+				end
+			end
+			return false
+		end
+		for k = 1, need do
+			local x = x0 + (cx - x0) * (k - 0.5) / need
+			local placed = false
+			for _, shift in ipairs({ 0, 4, -4, 7, -7 }) do
+				for i = 1, #zs do
+					local z = zs[(k + i - 2) % #zs + 1]
+					local top = floorAt(x + shift, z)
+					if not placed and top and not danger(x + shift, z) then
+						placed = true
+						make.coin(x + shift, top + 2.8, z)
+					end
+				end
+			end
+		end
+	end
+end
+
 -- Круглые ворота над трассой (старт и финиш): колонны с кольцами, арка и надпись
 local function gate(x, baseY, color, text, textColor)
 	local model = Instance.new("Model")
@@ -2468,9 +3085,12 @@ local function gate(x, baseY, color, text, textColor)
 	return model, radius
 end
 
--- Площадка чекпоинта (или финиша) с невидимым датчиком
-local function checkpointPad(i, isFinish)
-	local len = CONFIG.PadLength -- внутри площадки круг-мишень
+-- Площадка чекпоинта (или финиша) с невидимым датчиком. turn — куда поворачивает трасса после неё
+local function checkpointPad(i, isFinish, turn)
+	local zone = ZONES[i // CONFIG.ZoneLength + 1]
+	local zoneEnd = not isFinish and i % CONFIG.ZoneLength == 0 and zone ~= nil
+	-- на повороте и перед воротами зоны площадка квадратная
+	local len = (zoneEnd or turn ~= 0) and W or CONFIG.PadLength
 	local pad = slab(len, {
 		name = "Checkpoint" .. i,
 		color = isFinish and COLORS.finish or COLORS.checkpoint,
@@ -2530,9 +3150,51 @@ local function checkpointPad(i, isFinish)
 		confetti.Parent = confettiSource
 	end
 
-	local zone = ZONES[i // CONFIG.ZoneLength + 1]
-	if not isFinish and i % CONFIG.ZoneLength == 0 and zone then
-		gate(px, cy, zone.Color, string.format("ZONE %d · %s", i // CONFIG.ZoneLength + 1, zone.Name), Color3.new(1, 1, 1))
+	if turn ~= 0 then
+		-- большие стрелки в сторону поворота
+		local toward = CFrame.new(px, cy + 0.2, 0) * CFrame.Angles(0, math.rad(turn), 0)
+		for k = 0, 2 do
+			make.chevron(toward * CFrame.new(4 + k * 6, 0, 0), 9, Color3.new(1, 1, 1))
+		end
+	end
+	if zoneEnd then
+		-- Ворота зоны: закрыты, пока у игрока нет нужного кресла (открывает их клиент, проверяет сервер)
+		local gateX = px + len / 2 - 3
+		local need = zoneChair(i // CONFIG.ZoneLength + 1)
+		local _, radius = gate(gateX, cy, zone.Color, string.format("ZONE %d · %s", i // CONFIG.ZoneLength + 1, zone.Name), Color3.new(1, 1, 1))
+		local inner = 2 * radius - 2.4
+		for _, side in ipairs({ -1, 1 }) do
+			local wing = W / 2 + 2 - radius - 1.2
+			newPart({ Name = "GateWing", Size = Vector3.new(1.6, 11, wing), CFrame = CFrame.new(gateX, cy + 5.5, side * (radius + 1.2 + wing / 2)),
+				Color = zone.Color:Lerp(Color3.new(1, 1, 1), 0.35) })
+		end
+		local zoneDoor = newPart({ Name = "ZoneDoor", Size = Vector3.new(1, ARCH_Y, inner), CFrame = CFrame.new(gateX, cy + ARCH_Y / 2, 0),
+			Color = zone.Color:Lerp(COLORS.dark, 0.35), Transparency = 0.12 }, movers)
+		-- невидимая стена, чтобы ворота нельзя было перепрыгнуть
+		local block = newPart({ Name = "ZoneBlock", Size = Vector3.new(1, 90, W + 40), CFrame = CFrame.new(gateX, cy + 45, 0), Transparency = 1, CanQuery = false }, movers)
+		for _, p in ipairs({ zoneDoor, block }) do
+			p:SetAttribute("Kind", "ZoneDoor")
+			p:SetAttribute("Zone", i // CONFIG.ZoneLength + 1)
+		end
+		for y = 1, ARCH_Y - 1, 2.6 do
+			newPart({ Name = "DoorStripe", Size = Vector3.new(1.2, 0.4, inner), CFrame = CFrame.new(gateX, cy + y, 0), Color = zone.Color,
+				Material = Enum.Material.Neon, CanCollide = false }, zoneDoor)
+		end
+		local text = newPart({ Name = "DoorText", Size = Vector3.new(0.4, ARCH_Y - 2, inner - 4), CFrame = CFrame.new(gateX - 1, cy + ARCH_Y / 2, 0),
+			Transparency = 1, CanCollide = false, CanQuery = false }, zoneDoor)
+		sign(text, Enum.NormalId.Left, string.format("YOU NEED:\n%s\n%s coins", need.Name, fmt(need.Price)), Color3.fromRGB(255, 240, 130))
+		-- нужное кресло крутится на подставке рядом
+		local standY = cy
+		table.insert(building.after, function(frame)
+			local at = frame * CFrame.new(gateX - 9, standY, W / 2 - 6)
+			newPart({ Name = "GatePedestal", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.4, 8, 8), CFrame = at * CFrame.new(0, 0.7, 0) * VERTICAL,
+				Color = zone.Color }, decor)
+			local chair = buildChairModel(need, at * CFrame.new(0, 1.4, 0) * CFrame.Angles(0, math.rad(90), 0), 1.8, nil)
+			chair.Name = "GateChair"
+			chair.WorldPivot = at * CFrame.new(0, 1.4, 0)
+			chair:SetAttribute("SpinSpeed", 40)
+			chair.Parent = decor
+		end)
 	end
 
 	-- высокий, чтобы двойной прыжок и рывок не перенесли игрока через чекпоинт
@@ -2606,186 +3268,396 @@ startTrigger.Touched:Connect(function(hit)
 	end
 end)
 
--- ЭТАПЫ. Каждая строка: что стоит на этапе; в конце каждого этапа ставится чекпоинт,
--- в конце последнего — финиш. Можно менять, добавлять и переставлять строки.
--- straight(длина), gaps(сколько столов, промежуток, длина стола), stairs(сколько, промежуток, подъём, длина),
+-- ЭТАПЫ. Каждая строка: { что стоит на этапе, поворот после него }. В конце каждого этапа ставится чекпоинт,
+-- в конце последнего — финиш. Можно менять, добавлять и переставлять строки; этап 10, 20, 30 и 40 — последний в зоне,
+-- после него стоят ворота, поэтому поворота там нет.
+-- Старые ловушки: straight(длина), gaps(сколько столов, промежуток, длина стола), stairs(сколько, промежуток, подъём, длина),
 -- puddles(длина, рядов, без сплошных луж?), planks(длина, ширина доски), zigzag(сколько, длина, ширина, сдвиг),
 -- stones(рядов, промежуток, размер), maze(перегородок, ширина прохода), hurdles(длина, барьеров), hills(горок),
 -- bouncers(батутов, подъём), conveyor(сколько полос, скорость), ferry(платформ, размах, период),
 -- spinner(длина, скорость, сдвиг, крест?), sliders(длина, рядов, период), lasers(длина, рядов, период),
 -- crushers(длина, рядов, период), pendulums(длина, рядов, период), rollers(длина, период),
--- blinkers(сколько плиток, период, сколько секунд плитка стоит)
-local STAGES = {
-	-- ЗОНА 1 · РЕСЕПШН: учимся ездить
-	function() straight(16); gaps(2, 4, 18) end,                    -- 1  первые прыжки
-	function() puddles(56, 4, true) end,                            -- 2  объехать лужи
-	function() maze(3, 16) end,                                     -- 3  стеклянный лабиринт
-	function() hurdles(54, 3) end,                                  -- 4  барьеры
-	function() stones(4, 3, 11) end,                                -- 5  большие стопки бумаги
-	function() hills(2) end,                                        -- 6  горки
-	function() sliders(48, 2, 4.5) end,                             -- 7  медленные ящики
-	function() bouncers(1, 10) end,                                 -- 8  первый батут
-	function() conveyor(2, 6) end,                                  -- 9  слабый конвейер
-	function() spinner(34, 60, 0) end,                              -- 10 медленные вертушки
-	-- ЗОНА 2 · ОПЕНСПЕЙС: знакомимся с ловушками
-	function() blinkers(4, 4.4, 3.0) end,                           -- 11 мигающие плитки
-	function() rollers(60, 5.5) end,                                -- 12 рулоны бумаги
-	function() stairs(4, 4, 3, 12) end,                             -- 13 лестница из столов
-	function() pendulums(44, 2, 3.8) end,                           -- 14 качающиеся шары
-	function() planks(22, 9); puddles(40, 3, true) end,             -- 15 доски и лужи
-	function() crushers(40, 2, 3.6) end,                            -- 16 прессы
-	function() ferry(3, 6, 5) end,                                  -- 17 ездящие платформы
-	function() zigzag(3, 16, 12, 10) end,                           -- 18 доски змейкой
-	function() lasers(44, 2, 3.4) end,                              -- 19 лазеры
-	function() hurdles(40, 2); spinner(34, 75, 0) end,              -- 20 барьеры и вертушки
-	-- ЗОНА 3 · СКЛАД: ловушки быстрее и по две
-	function() maze(3, 12); sliders(40, 2, 3.4) end,                -- 21
-	function() bouncers(2, 12) end,                                 -- 22
-	function() stones(6, 4, 8) end,                                 -- 23
-	function() conveyor(3, 10) end,                                 -- 24
-	function() rollers(70, 4.8) end,                                -- 25
-	function() crushers(48, 3, 3.0) end,                            -- 26
-	function() puddles(84, 5) end,                                  -- 27
-	function() blinkers(6, 3.6, 2.3) end,                           -- 28
-	function() pendulums(48, 3, 3.2) end,                           -- 29
-	function() hills(1); lasers(52, 3, 2.8); gaps(2, 6, 10) end,    -- 30
-	-- ЗОНА 4 · СЕРВЕРНАЯ: сложно
-	function() spinner(34, 110, 0, true) end,                       -- 31
-	function() ferry(4, 9, 4.6) end,                                -- 32
-	function() zigzag(4, 16, 9, 12) end,                            -- 33
-	function() lasers(60, 4, 2.6) end,                              -- 34
-	function() stairs(5, 5, 3.5, 9) end,                            -- 35
-	function() sliders(60, 4, 2.4) end,                             -- 36
-	function() maze(2, 10); crushers(44, 3, 2.5) end,               -- 37
-	function() blinkers(8, 3.1, 1.9) end,                           -- 38
-	function() conveyor(4, 14) end,                                 -- 39
-	function() rollers(70, 4.0); spinner(34, 120, 0, true) end,     -- 40
-	-- ЗОНА 5 · КРЫША: для мастеров
-	function() stones(8, 4.5, 7) end,                                 -- 41
-	function() bouncers(3, 14) end,                                 -- 42
-	function() pendulums(56, 4, 2.5) end,                           -- 43
-	function() planks(24, 5); hurdles(48, 4) end,                   -- 44
-	function() crushers(56, 4, 2.3) end,                            -- 45
-	function() ferry(5, 10, 4.2) end,                               -- 46
-	function() zigzag(5, 14, 8, 13) end,                            -- 47
-	function() conveyor(3, 15); sliders(48, 3, 2.0) end,            -- 48
-	function() lasers(52, 3, 2.2); blinkers(5, 2.8, 1.7) end,       -- 49
-	function() spinner(34, 150, 0, true); rollers(60, 3.6); crushers(32, 2, 2.0); gaps(3, 8, 8) end, -- 50 финиш
+-- blinkers(сколько плиток, период, сколько секунд плитка стоит).
+-- Новые описаны выше, над функциями make.…; make.hint("ТЕКСТ") — табличка над началом этапа
+local LEFT, RIGHT = 90, -90
+local STAGES: { any } = {
+	-- ЗОНА 1 · РЕСЕПШН (обычное кресло): каждый этап — новая игрушка
+	{ function() straight(16); gaps(2, 4, 18) end },                                                  -- 1  первые прыжки
+	{ function() puddles(56, 4, true) end, RIGHT },                                                   -- 2  объехать лужи
+	{ function() make.hint("PICK A DOOR!"); make.doors(2) end, LEFT },                                -- 3  угадай дверь
+	{ function() hurdles(54, 3) end },                                                                -- 4  барьеры
+	{ function() make.hint("FULL SPEED!"); make.stunt(44) end },                                      -- 5  разгон и полёт
+	{ function() make.slide(100, 26, 20, 3) end, LEFT },                                              -- 6  первая горка
+	{ function() sliders(48, 2, 4.5) end, RIGHT },                                                    -- 7  медленные ящики
+	{ function() bouncers(2, 10) end },                                                               -- 8  батуты
+	{ function() make.hint("DON'T STOP!"); make.keys(5, 0.9) end, RIGHT },                            -- 9  клавиатура проваливается
+	{ function() spinner(34, 60, 0) end },                                                            -- 10 вертушки
+	-- ЗОНА 2 · ОПЕНСПЕЙС (кресло босса)
+	{ function() make.hint("RUN!"); make.chase(17.5, 0.9, function() hurdles(46, 2); gaps(2, 5, 16); puddles(40, 3, true) end) end, LEFT }, -- 11 погоня
+	{ function() maze(3, 16) end, LEFT },                                                             -- 12 стеклянный лабиринт
+	{ function() make.spiral(1.8, 1) end },                                                           -- 13 вокруг кружки
+	{ function() pendulums(44, 2, 3.8) end, RIGHT },                                                  -- 14 качающиеся шары
+	{ function() make.hint("FLY!"); make.vents(4, 20, 3) end },                                       -- 15 полёт на вентиляторах
+	{ function() crushers(40, 2, 3.6) end, RIGHT },                                                   -- 16 прессы
+	{ function() ferry(3, 6, 5) end, LEFT },                                                          -- 17 ездящие платформы
+	{ function() make.cannon(46, 0); make.cannon(40, 12) end },                                       -- 18 две пушки
+	{ function() conveyor(3, 8) end, LEFT },                                                          -- 19 конвейеры
+	{ function() blinkers(6, 4.2, 2.8) end },                                                         -- 20 мигающие плитки
+	-- ЗОНА 3 · СКЛАД (геймерское кресло: двойной прыжок)
+	{ function() make.hint("DOUBLE JUMP!"); make.boxes(3, 11) end, RIGHT },                           -- 21 стены из коробок
+	{ function() make.wideGaps(3, 19, 16) end },                                                      -- 22 широкие пропасти
+	{ function() rollers(66, 5) end, RIGHT },                                                         -- 23 рулоны навстречу
+	{ function() make.lift(2, 14) end },                                                              -- 24 грузовые лифты
+	{ function() make.slide(150, 42, 26, 5) end, LEFT },                                              -- 25 большая горка
+	{ function() make.towers(6, 9, 11) end, LEFT },                                                   -- 26 башни из коробок
+	{ function() sliders(56, 3, 3.2); hurdles(30, 1) end, RIGHT },                                    -- 27 погрузчики
+	{ function() make.hint("CLIMB UP!"); make.flood(6, 8, 5, 15, 3.6) end },                          -- 28 потоп
+	{ function() zigzag(4, 16, 10, 12) end, RIGHT },                                                  -- 29 доски змейкой
+	{ function() crushers(40, 2, 2.8); make.wideGaps(1, 20, 14); pendulums(36, 2, 3.0) end },         -- 30 всё вместе
+	-- ЗОНА 4 · СЕРВЕРНАЯ (турбо-кресло: рывок)
+	{ function() make.hint("DASH IN THE AIR!"); make.wideGaps(2, 41, 24) end, LEFT },                 -- 31 пропасти для рывка
+	{ function() lasers(60, 3, 2.8) end },                                                            -- 32 лазеры
+	{ function() make.hint("DASH TO THE GATE!"); make.shutters(2, 46, 1.3) end, LEFT },               -- 33 ворота с таймером
+	{ function() make.hint("REMEMBER THE CODE!"); make.memory(6) end, RIGHT },                        -- 34 секретный код
+	{ function() conveyor(4, 14) end },                                                               -- 35 быстрые конвейеры
+	{ function() spinner(34, 105, 0, true); spinner(34, -105, 45, true) end, RIGHT },                 -- 36 вертушки крестом
+	{ function() make.stunt(70); make.cannon(56, 14) end, LEFT },                                     -- 37 большой полёт
+	{ function() make.hint("RUN!"); make.chase(24, 0.8, function() hurdles(44, 2); make.wideGaps(1, 22, 16); hurdles(40, 2) end) end, LEFT }, -- 38 вторая погоня
+	{ function() blinkers(9, 3.1, 2.0) end },                                                         -- 39 быстрые плитки
+	{ function() rollers(62, 4.2); make.wideGaps(1, 42, 20) end },                                    -- 40 рулоны и рывок
+	-- ЗОНА 5 · КРЫША (золотой трон: щит)
+	{ function() make.hint("SHIELD ON!"); make.curtain(2) end, RIGHT },                               -- 41 лазерные стены
+	{ function() zigzag(5, 14, 8, 13) end },                                                          -- 42 узкие балки
+	{ function() make.vents(6, 21, 4) end, RIGHT },                                                   -- 43 высокий полёт
+	{ function() crushers(56, 4, 2.4) end, LEFT },                                                    -- 44 быстрые прессы
+	{ function() make.keys(8, 0.45, true) end, LEFT },                                                -- 45 клавиатура с дырками
+	{ function() ferry(5, 10, 4.2) end, RIGHT },                                                      -- 46 быстрые платформы
+	{ function() make.slide(210, 60, 32, 7) end },                                                    -- 47 огромная горка
+	{ function() make.flood(8, 9, 6, 13, 5.2) end, RIGHT },                                           -- 48 большой потоп
+	{ function() lasers(48, 3, 2.3); make.curtain(1) end, LEFT },                                     -- 49 лазеры и стена
+	{ function() make.hint("LAST STAGE!"); make.chase(27, 0.8, function()
+		spinner(34, 120, 0, true); make.wideGaps(1, 24, 18); hurdles(44, 3); make.wideGaps(1, 26, 18); puddles(44, 3)
+	end) end },                                                                                       -- 50 последняя погоня и финиш
 }
 
 ----------------------------------------------------------------
--- Украшения вокруг трассы: облака и огромные офисные вещи, которые медленно крутятся
+-- Украшения вокруг трассы: у каждой зоны свои. Большие вещи (GIANTS) медленно крутятся,
+-- мелкие (PROPS) стоят вдоль дороги на площадках
 ----------------------------------------------------------------
-local GIANTS = {}
-
--- карандаш
-GIANTS[1] = function(m, c)
-	local body = c * CFrame.Angles(0, 0, math.rad(25))
-	newPart({ Name = "PencilBody", Shape = Enum.PartType.Cylinder, Size = Vector3.new(12, 2, 2), CFrame = body,
-		Color = Color3.fromRGB(255, 200, 40) }, m)
-	newPart({ Name = "PencilBand", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.8, 2.15, 2.15), CFrame = body * CFrame.new(6.4, 0, 0),
-		Color = Color3.fromRGB(190, 190, 200), Material = Enum.Material.Metal }, m)
-	newPart({ Name = "PencilEraser", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.6, 2, 2), CFrame = body * CFrame.new(7.6, 0, 0),
-		Color = Color3.fromRGB(255, 140, 170) }, m)
-	newPart({ Name = "PencilWood", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.6, 1.4, 1.4), CFrame = body * CFrame.new(-6.8, 0, 0),
-		Color = Color3.fromRGB(235, 195, 145) }, m)
-	newPart({ Name = "PencilLead", Shape = Enum.PartType.Ball, Size = Vector3.new(0.8, 0.8, 0.8), CFrame = body * CFrame.new(-7.8, 0, 0),
-		Color = COLORS.dark }, m)
-end
-
--- кружка кофе
-GIANTS[2] = function(m, c)
-	newPart({ Name = "MugBody", Shape = Enum.PartType.Cylinder, Size = Vector3.new(7, 6, 6), CFrame = c * CFrame.Angles(0, 0, math.rad(90)),
-		Color = Color3.fromRGB(255, 255, 255) }, m)
-	newPart({ Name = "MugStripe", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.2, 6.1, 6.1),
-		CFrame = c * CFrame.new(0, 1, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(255, 90, 120) }, m)
-	newPart({ Name = "Coffee", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 5.4, 5.4),
-		CFrame = c * CFrame.new(0, 3.45, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = COLORS.coffee }, m)
-	for _, hy in ipairs({ -1.8, 1.8 }) do
-		newPart({ Name = "Handle", Size = Vector3.new(2, 0.8, 0.8), CFrame = c * CFrame.new(3.6, hy, 0), Color = Color3.fromRGB(255, 255, 255) }, m)
+local stageDecor
+do
+	local function rgbPart(m, name, size, c, r, g, b, extra)
+		local props: { [string]: any } = { Name = name, Size = size, CFrame = c, Color = Color3.fromRGB(r, g, b), CanCollide = false }
+		for k, v in pairs(extra or {}) do
+			props[k] = v
+		end
+		return newPart(props, m)
 	end
-	newPart({ Name = "Handle", Size = Vector3.new(0.8, 4.4, 0.8), CFrame = c * CFrame.new(4.6, 0, 0), Color = Color3.fromRGB(255, 255, 255) }, m)
-end
+	local GLOW = { Material = Enum.Material.Neon }
+	local STEEL = { Material = Enum.Material.Metal }
+	local CYLINDER = { Shape = Enum.PartType.Cylinder }
+	local BALL = { Shape = Enum.PartType.Ball }
+	local GIANTS: { any } = {}
 
--- стикеры с надписями
-local NOTE_TEXTS = { "DON'T FALL!", "GO GO GO!", "YOU CAN DO IT!", "ALMOST THERE!" }
-local noteCount = 0
-GIANTS[3] = function(m, c)
-	noteCount += 1
-	local colors = { Color3.fromRGB(255, 240, 110), Color3.fromRGB(255, 165, 205), Color3.fromRGB(140, 225, 255) }
-	for k, col in ipairs(colors) do
-		local note = newPart({ Name = "StickyNote", Size = Vector3.new(0.2, 6, 6),
-			CFrame = c * CFrame.new((k - 2) * 0.25, 0, 0) * CFrame.Angles(math.rad((k - 2) * 12), 0, 0), Color = col }, m)
-		if k == #colors then
-			for _, face in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
-				sign(note, face, NOTE_TEXTS[(noteCount - 1) % #NOTE_TEXTS + 1], Color3.fromRGB(60, 70, 160))
+	-- карандаш
+	function GIANTS.pencil(m, c)
+		local body = c * CFrame.Angles(0, 0, math.rad(25))
+		rgbPart(m, "PencilBody", Vector3.new(12, 2, 2), body, 255, 200, 40, CYLINDER)
+		rgbPart(m, "PencilBand", Vector3.new(0.8, 2.15, 2.15), body * CFrame.new(6.4, 0, 0), 190, 190, 200, CYLINDER)
+		rgbPart(m, "PencilEraser", Vector3.new(1.6, 2, 2), body * CFrame.new(7.6, 0, 0), 255, 140, 170, CYLINDER)
+		rgbPart(m, "PencilWood", Vector3.new(1.6, 1.4, 1.4), body * CFrame.new(-6.8, 0, 0), 235, 195, 145, CYLINDER)
+		rgbPart(m, "PencilLead", Vector3.new(0.8, 0.8, 0.8), body * CFrame.new(-7.8, 0, 0), 35, 35, 45, BALL)
+	end
+	-- кружка кофе
+	function GIANTS.mug(m, c)
+		rgbPart(m, "MugBody", Vector3.new(7, 6, 6), c * VERTICAL, 255, 255, 255, CYLINDER)
+		rgbPart(m, "MugStripe", Vector3.new(1.2, 6.1, 6.1), c * CFrame.new(0, 1, 0) * VERTICAL, 255, 90, 120, CYLINDER)
+		rgbPart(m, "Coffee", Vector3.new(0.2, 5.4, 5.4), c * CFrame.new(0, 3.45, 0) * VERTICAL, 95, 55, 25, CYLINDER)
+		for _, hy in ipairs({ -1.8, 1.8 }) do
+			rgbPart(m, "Handle", Vector3.new(2, 0.8, 0.8), c * CFrame.new(3.6, hy, 0), 255, 255, 255)
+		end
+		rgbPart(m, "Handle", Vector3.new(0.8, 4.4, 0.8), c * CFrame.new(4.6, 0, 0), 255, 255, 255)
+	end
+	-- стикеры с надписями
+	local NOTE_TEXTS = { "DON'T FALL!", "GO GO GO!", "YOU CAN DO IT!", "ALMOST THERE!" }
+	local noteCount = 0
+	function GIANTS.notes(m, c)
+		noteCount += 1
+		local colors = { Color3.fromRGB(255, 240, 110), Color3.fromRGB(255, 165, 205), Color3.fromRGB(140, 225, 255) }
+		for k, col in ipairs(colors) do
+			local note = newPart({ Name = "StickyNote", Size = Vector3.new(0.2, 6, 6),
+				CFrame = c * CFrame.new((k - 2) * 0.25, 0, 0) * CFrame.Angles(math.rad((k - 2) * 12), 0, 0), Color = col, CanCollide = false }, m)
+			if k == #colors then
+				for _, face in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
+					sign(note, face, NOTE_TEXTS[(noteCount - 1) % #NOTE_TEXTS + 1], Color3.fromRGB(60, 70, 160))
+				end
 			end
+		end
+	end
+	-- линейка
+	function GIANTS.ruler(m, c)
+		local body = c * CFrame.Angles(math.rad(20), 0, 0)
+		rgbPart(m, "Ruler", Vector3.new(18, 0.5, 3), body, 255, 220, 90)
+		for k = 0, 16, 2 do
+			rgbPart(m, "Tick", Vector3.new(0.15, 0.1, (k % 4 == 0) and 1.4 or 0.7), body * CFrame.new(-8 + k, 0.3, -1.5 + ((k % 4 == 0) and 0.7 or 0.35)), 35, 35, 45)
+		end
+	end
+	-- степлер
+	function GIANTS.stapler(m, c)
+		rgbPart(m, "StaplerBase", Vector3.new(9, 1, 3), c * CFrame.new(0, -1, 0), 35, 35, 45)
+		rgbPart(m, "StaplerTop", Vector3.new(8.5, 1.4, 2.6), c * CFrame.new(0.3, 0.4, 0) * CFrame.Angles(0, 0, math.rad(-6)), 230, 50, 70)
+		rgbPart(m, "StaplerHinge", Vector3.new(2.8, 1.4, 1.4), c * CFrame.new(4.2, -0.2, 0) * CFrame.Angles(0, math.rad(90), 0), 190, 190, 200, CYLINDER)
+	end
+	-- монитор с улыбкой
+	function GIANTS.monitor(m, c)
+		rgbPart(m, "Screen", Vector3.new(1, 7, 11), c * CFrame.new(0, 1.5, 0), 35, 35, 50)
+		rgbPart(m, "ScreenGlow", Vector3.new(1.2, 6, 10), c * CFrame.new(0, 1.5, 0), 80, 200, 255, GLOW)
+		for _, side in ipairs({ -1, 1 }) do
+			rgbPart(m, "Eye", Vector3.new(1.4, 1.6, 1.2), c * CFrame.new(0, 2.6, side * 2), 255, 255, 255)
+			rgbPart(m, "Smile", Vector3.new(1.4, 0.7, 2), c * CFrame.new(0, 0.2, side * 0.9) * CFrame.Angles(math.rad(side * -20), 0, 0), 255, 255, 255)
+		end
+		rgbPart(m, "Stand", Vector3.new(1, 3, 1.6), c * CFrame.new(0, -3.2, 0), 120, 125, 140)
+		rgbPart(m, "Base", Vector3.new(4, 0.6, 6), c * CFrame.new(0, -4.8, 0), 120, 125, 140)
+	end
+	-- компьютерная мышь
+	function GIANTS.mouse(m, c)
+		rgbPart(m, "MouseBody", Vector3.new(5, 4.4, 4.4), c * CFrame.new(0.5, 0, 0), 245, 245, 250, CYLINDER)
+		rgbPart(m, "MouseBack", Vector3.new(4.4, 4.4, 4.4), c * CFrame.new(3, 0, 0), 245, 245, 250, BALL)
+		rgbPart(m, "MouseFront", Vector3.new(4.4, 4.4, 4.4), c * CFrame.new(-2, 0, 0), 255, 120, 150, BALL)
+		rgbPart(m, "Wheel", Vector3.new(1.8, 1, 0.8), c * CFrame.new(-2, 2, 0), 35, 35, 45)
+		rgbPart(m, "Cable", Vector3.new(9, 0.5, 0.5), c * CFrame.new(-8, -0.6, 0), 35, 35, 45, CYLINDER)
+	end
+	-- картонная коробка
+	function GIANTS.box(m, c)
+		rgbPart(m, "Box", Vector3.new(7, 6, 7), c, 215, 165, 105)
+		rgbPart(m, "Tape", Vector3.new(7.2, 6.1, 1.6), c, 245, 225, 175)
+		for _, side in ipairs({ -1, 1 }) do
+			rgbPart(m, "Flap", Vector3.new(7, 0.4, 3.4), c * CFrame.new(0, 3.6, side * 4.4) * CFrame.Angles(math.rad(side * 35), 0, 0), 228, 182, 125)
+		end
+	end
+	-- рулон скотча
+	function GIANTS.tape(m, c)
+		rgbPart(m, "TapeRoll", Vector3.new(3, 8, 8), c, 255, 205, 80, CYLINDER)
+		rgbPart(m, "TapeCore", Vector3.new(3.2, 5, 5), c, 240, 240, 245, CYLINDER)
+		rgbPart(m, "TapeHole", Vector3.new(3.3, 3.8, 3.8), c, 90, 70, 60, CYLINDER)
+	end
+	-- погрузчик
+	function GIANTS.forklift(m, c)
+		rgbPart(m, "Body", Vector3.new(7, 3, 5), c * CFrame.new(1, 0, 0), 255, 180, 30)
+		rgbPart(m, "Cabin", Vector3.new(4, 0.6, 5), c * CFrame.new(1, 5.4, 0), 40, 40, 50)
+		for _, x in ipairs({ -0.7, 2.7 }) do
+			for _, z in ipairs({ -2.2, 2.2 }) do
+				rgbPart(m, "Bar", Vector3.new(0.4, 4, 0.4), c * CFrame.new(x, 3.4, z), 40, 40, 50)
+				rgbPart(m, "Wheel", Vector3.new(1, 2.4, 2.4), c * CFrame.new(x * 1.6, -1.6, z) * CFrame.Angles(0, math.rad(90), 0), 35, 35, 45, CYLINDER)
+			end
+		end
+		rgbPart(m, "Mast", Vector3.new(0.6, 8, 4), c * CFrame.new(-3, 2.2, 0), 120, 125, 140)
+		for _, z in ipairs({ -1.3, 1.3 }) do
+			rgbPart(m, "Fork", Vector3.new(4, 0.4, 0.8), c * CFrame.new(-5.2, -1, z), 190, 195, 205)
+		end
+	end
+	-- стойка серверов
+	function GIANTS.rack(m, c)
+		rgbPart(m, "Rack", Vector3.new(5, 12, 7), c, 30, 32, 60)
+		for k = 0, 4 do
+			for _, side in ipairs({ -1, 1 }) do
+				rgbPart(m, "Light", Vector3.new(0.3, 0.7, 5), c * CFrame.new(side * 2.5, -4.4 + k * 2.2, 0), k % 2 == 0 and 0 or 190, k % 2 == 0 and 225 or 100, 255, GLOW)
+			end
+		end
+	end
+	-- флешка
+	function GIANTS.usb(m, c)
+		rgbPart(m, "UsbBody", Vector3.new(8, 2, 4), c, 190, 100, 255)
+		rgbPart(m, "UsbPlug", Vector3.new(4, 1.4, 3), c * CFrame.new(-6, 0, 0), 205, 210, 220, STEEL)
+		rgbPart(m, "UsbLight", Vector3.new(1, 2.2, 1), c * CFrame.new(2.4, 0, 0), 0, 255, 170, GLOW)
+	end
+	-- спутниковая тарелка
+	function GIANTS.dish(m, c)
+		rgbPart(m, "Dish", Vector3.new(1, 11, 11), c * CFrame.Angles(0, 0, math.rad(25)), 235, 240, 250, CYLINDER)
+		rgbPart(m, "DishInner", Vector3.new(1.2, 8, 8), c * CFrame.Angles(0, 0, math.rad(25)), 205, 215, 235, CYLINDER)
+		rgbPart(m, "Rod", Vector3.new(6, 0.5, 0.5), c * CFrame.Angles(0, 0, math.rad(25)) * CFrame.new(-3, 0, 0), 120, 125, 140)
+		rgbPart(m, "Tip", Vector3.new(1.4, 1.4, 1.4), c * CFrame.Angles(0, 0, math.rad(25)) * CFrame.new(-6, 0, 0), 255, 70, 90, { Shape = Enum.PartType.Ball, Material = Enum.Material.Neon })
+		rgbPart(m, "Leg", Vector3.new(1, 7, 1), c * CFrame.new(1, -5, 0), 120, 125, 140)
+	end
+	-- вертолёт
+	function GIANTS.helicopter(m, c)
+		rgbPart(m, "Body", Vector3.new(6.4, 6.4, 6.4), c, 255, 90, 130, BALL)
+		rgbPart(m, "Glass", Vector3.new(5, 5, 5), c * CFrame.new(-1.4, 0.4, 0), 140, 220, 255, BALL)
+		rgbPart(m, "Tail", Vector3.new(9, 1.4, 1.4), c * CFrame.new(6, 0.8, 0), 255, 90, 130, CYLINDER)
+		rgbPart(m, "Fin", Vector3.new(1.6, 3.4, 0.4), c * CFrame.new(10, 1.8, 0), 255, 255, 255)
+		rgbPart(m, "Mast", Vector3.new(0.6, 1.6, 0.6), c * CFrame.new(0, 3.8, 0), 60, 60, 70)
+		rgbPart(m, "Blade", Vector3.new(17, 0.3, 1), c * CFrame.new(0, 4.6, 0), 60, 60, 70)
+		rgbPart(m, "Blade", Vector3.new(1, 0.3, 17), c * CFrame.new(0, 4.6, 0), 60, 60, 70)
+		for _, z in ipairs({ -2.4, 2.4 }) do
+			rgbPart(m, "Ski", Vector3.new(7, 0.4, 0.5), c * CFrame.new(0, -4, z), 60, 60, 70)
+		end
+	end
+
+	-- мелочи вдоль дороги; c стоит на площадке и смотрит на трассу
+	local PROPS: { any } = {
+		function(c) -- пальма в горшке
+			rgbPart(decor, "Pot", Vector3.new(3, 3.6, 3.6), c * CFrame.new(0, 1.5, 0) * VERTICAL, 255, 255, 255, CYLINDER)
+			for k = 0, 4 do
+				rgbPart(decor, "Leaf", Vector3.new(1.2, 6, 0.5), c * CFrame.new(0, 4, 0) * CFrame.Angles(0, math.rad(k * 72), 0) * CFrame.Angles(0, 0, math.rad(32)) * CFrame.new(0, 2.6, 0), 60, 180, 90)
+			end
+		end,
+		function(c) -- рабочий стол с монитором
+			rgbPart(decor, "TableTop", Vector3.new(5, 0.5, 9), c * CFrame.new(0, 3.4, 0), 200, 150, 100)
+			for _, z in ipairs({ -3.8, 3.8 }) do
+				rgbPart(decor, "TableLeg", Vector3.new(4, 3.2, 0.5), c * CFrame.new(0, 1.6, z), 240, 240, 245)
+			end
+			rgbPart(decor, "Monitor", Vector3.new(0.5, 3.4, 5), c * CFrame.new(0.8, 6, 0), 40, 40, 55)
+			rgbPart(decor, "MonitorGlow", Vector3.new(0.6, 2.8, 4.4), c * CFrame.new(0.8, 6, 0), 110, 235, 160, GLOW)
+		end,
+		function(c) -- стеллаж с коробками
+			for y = 0, 2 do
+				rgbPart(decor, "Shelf", Vector3.new(5, 0.5, 11), c * CFrame.new(0, 0.5 + y * 4, 0), 60, 110, 190)
+				for k = -1, 1 do
+					if (y + k) % 3 ~= 0 then
+						rgbPart(decor, "ShelfBox", Vector3.new(3.4, 2.8, 2.8), c * CFrame.new(0, 2.2 + y * 4, k * 3.5), 215, 165, 105)
+					end
+				end
+			end
+			for _, z in ipairs({ -5.4, 5.4 }) do
+				rgbPart(decor, "ShelfPost", Vector3.new(5, 12, 0.5), c * CFrame.new(0, 6, z), 60, 110, 190)
+			end
+		end,
+		function(c) -- серверный шкаф
+			rgbPart(decor, "Server", Vector3.new(5, 14, 8), c * CFrame.new(0, 7, 0), 30, 32, 60)
+			for k = 0, 4 do
+				rgbPart(decor, "ServerLight", Vector3.new(0.3, 0.7, 6), c * CFrame.new(-2.5, 2.4 + k * 2.4, 0), k % 2 == 0 and 0 or 190, k % 2 == 0 and 225 or 100, 255, GLOW)
+			end
+		end,
+		function(c) -- вентиляция на крыше
+			rgbPart(decor, "AirUnit", Vector3.new(7, 5, 9), c * CFrame.new(0, 2.5, 0), 225, 230, 240)
+			rgbPart(decor, "AirFan", Vector3.new(0.4, 4.4, 4.4), c * CFrame.new(-3.5, 2.6, 0), 60, 65, 85, CYLINDER)
+			rgbPart(decor, "Pipe", Vector3.new(6, 1.6, 1.6), c * CFrame.new(0, 7.6, 2.4) * VERTICAL, 190, 195, 205, CYLINDER)
+		end,
+	}
+	local ZONE_GIANTS = {
+		{ "pencil", "mug", "notes", "ruler" },
+		{ "monitor", "mouse", "stapler", "notes" },
+		{ "box", "forklift", "tape", "notes" },
+		{ "rack", "usb", "monitor" },
+		{ "helicopter", "dish", "notes", "mug" },
+	}
+
+	local function cloud(pos, size)
+		for _, b in ipairs({
+			{ Vector3.new(0, 0, 0), 1 },
+			{ Vector3.new(0.7, -0.15, 0.2), 0.75 },
+			{ Vector3.new(-0.7, -0.2, -0.1), 0.7 },
+			{ Vector3.new(0.2, 0.25, -0.5), 0.6 },
+		}) do
+			newPart({ Name = "Puff", Shape = Enum.PartType.Ball, Size = Vector3.new(size * b[2], size * b[2], size * b[2]), CFrame = CFrame.new(pos + b[1] * size),
+				Color = Color3.new(1, 1, 1), CanCollide = false, CastShadow = false }, decor)
+		end
+	end
+	-- небоскрёб под крышей: светящиеся окна полосами
+	local function tower(pos, width, color)
+		newPart({ Name = "Tower", Size = Vector3.new(width, 130, width), CFrame = CFrame.new(pos - Vector3.new(0, 65, 0)), Color = color, CanCollide = false }, decor)
+		for k = 1, 5 do
+			newPart({ Name = "Windows", Size = Vector3.new(width + 0.4, 3, width + 0.4), CFrame = CFrame.new(pos - Vector3.new(0, k * 11, 0)),
+				Color = Color3.fromRGB(255, 225, 150), Material = Enum.Material.Neon, CanCollide = false, CastShadow = false }, decor)
+		end
+	end
+
+	-- украсить этап i, который тянется от 0 до cx
+	function stageDecor(i, startY)
+		local zone = zoneOf(i)
+		local side = (i % 2 == 0) and 1 or -1
+		local list = ZONE_GIANTS[zone]
+		local giant = Instance.new("Model")
+		giant.Name = "Giant"
+		local center = CFrame.new(cx / 2, (startY + cy) / 2 + 7, side * (W / 2 + 19))
+		GIANTS[list[(i - 1) % #list + 1]](giant, center)
+		giant.WorldPivot = center
+		giant:ScaleTo(1.7)
+		giant:SetAttribute("SpinSpeed", side * 18)
+		giant.Parent = decor
+		building.pivots[giant] = center
+		-- площадки с мелочами на другой стороне, у начала и у конца этапа
+		for _, spot in ipairs({ { 9, startY }, { cx - 9, cy } }) do
+			local c = CFrame.new(spot[1], spot[2] - 1, -side * (W / 2 + 9)) * CFrame.Angles(0, math.rad(side * 90), 0)
+			newPart({ Name = "PropFloor", Size = Vector3.new(10, 1, 13), CFrame = c * CFrame.new(0, -0.5, 0), Color = stageTheme().trim, CanCollide = false }, decor)
+			PROPS[zone](c)
+		end
+		if zone == #ZONES then
+			tower(Vector3.new(cx * 0.3, startY - 22, side * (W / 2 + 34)), 34, Color3.fromRGB(110, 95, 170))
+			tower(Vector3.new(cx * 0.8, startY - 34, -side * (W / 2 + 40)), 40, Color3.fromRGB(85, 110, 180))
+		else
+			cloud(Vector3.new(cx * 0.3, startY - 16, -side * (W / 2 + 30)), 18)
+			cloud(Vector3.new(cx * 0.85, startY - 8, side * (W / 2 + 52)), 24)
 		end
 	end
 end
 
--- линейка
-GIANTS[4] = function(m, c)
-	local body = c * CFrame.Angles(math.rad(20), 0, 0)
-	newPart({ Name = "Ruler", Size = Vector3.new(18, 0.5, 3), CFrame = body, Color = Color3.fromRGB(255, 220, 90) }, m)
-	for k = 0, 16 do
-		newPart({ Name = "Tick", Size = Vector3.new(0.15, 0.1, (k % 4 == 0) and 1.4 or 0.7),
-			CFrame = body * CFrame.new(-8 + k, 0.3, -1.5 + ((k % 4 == 0) and 0.7 or 0.35)), Color = COLORS.dark }, m)
+-- Ставит построенный этап на место: frame — где он начинается и куда смотрит
+local function placeStage(frame, heading)
+	local floor = math.huge
+	for _, p in ipairs(building.parts) do
+		p.CFrame = frame * p.CFrame
+		if p:GetAttribute("Kind") then
+			p:SetAttribute("Turn", heading) -- в какую сторону повёрнут этап: нужно тем, кто двигается
+			p:SetAttribute("Stage", buildingStage)
+			local pivot, push = p:GetAttribute("Pivot"), p:GetAttribute("Push")
+			if pivot then
+				p:SetAttribute("Pivot", frame * pivot)
+			end
+			if push then
+				p:SetAttribute("Push", frame:VectorToWorldSpace(push))
+				p.AssemblyLinearVelocity = frame:VectorToWorldSpace(push)
+			end
+		end
+		if p.CanCollide and p.Parent ~= decor then
+			floor = math.min(floor, p.Position.Y)
+		end
 	end
-end
-
--- степлер
-GIANTS[5] = function(m, c)
-	newPart({ Name = "StaplerBase", Size = Vector3.new(9, 1, 3), CFrame = c * CFrame.new(0, -1, 0), Color = COLORS.dark }, m)
-	newPart({ Name = "StaplerTop", Size = Vector3.new(8.5, 1.4, 2.6), CFrame = c * CFrame.new(0.3, 0.4, 0) * CFrame.Angles(0, 0, math.rad(-6)),
-		Color = Color3.fromRGB(230, 50, 70) }, m)
-	newPart({ Name = "StaplerHinge", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.8, 1.4, 1.4),
-		CFrame = c * CFrame.new(4.2, -0.2, 0) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(190, 190, 200), Material = Enum.Material.Metal }, m)
-end
-
-local function cloud(pos, size)
-	local m = Instance.new("Model")
-	m.Name = "Cloud"
-	for _, b in ipairs({
-		{ Vector3.new(0, 0, 0), 1 },
-		{ Vector3.new(0.7, -0.15, 0.2), 0.75 },
-		{ Vector3.new(-0.7, -0.2, -0.1), 0.7 },
-		{ Vector3.new(0.2, 0.25, -0.5), 0.6 },
-	}) do
-		newPart({
-			Name = "Puff",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(size * b[2], size * b[2], size * b[2]),
-			CFrame = CFrame.new(pos + b[1] * size),
-			Color = Color3.new(1, 1, 1),
-			Material = Enum.Material.SmoothPlastic,
-			CanCollide = false,
-			CastShadow = false,
-		}, m)
+	for model, pivot in pairs(building.pivots) do
+		model.WorldPivot = frame * pivot
 	end
-	m.Parent = decor
+	local after = building.after
+	building = nil
+	for _, build in ipairs(after) do
+		build(frame)
+	end
+	return floor
 end
 
-local function stageDecor(i, x0, x1)
-	local side = (i % 2 == 0) and 1 or -1
-	local giant = Instance.new("Model")
-	giant.Name = "Giant"
-	local center = CFrame.new((x0 + x1) / 2, cy + 7, side * (W / 2 + 18))
-	GIANTS[(i - 1) % #GIANTS + 1](giant, center)
-	giant.WorldPivot = center
-	giant:ScaleTo(1.7)
-	giant:SetAttribute("SpinSpeed", side * 18)
-	giant.Parent = decor
-	cloud(Vector3.new(x0 + (x1 - x0) * 0.3, cy - 14, -side * (W / 2 + 30)), 18)
-	cloud(Vector3.new(x0 + (x1 - x0) * 0.85, cy - 6, side * (W / 2 + 55)), 24)
-end
-
-for i, build in ipairs(STAGES) do
-	buildingStage = i
-	local x0 = cx
-	build()
-	stageDecor(i, x0, cx)
-	checkpointPads[i] = checkpointPad(i, i == #STAGES)
+do
+	local place, heading = CFrame.new(), 0
+	local before = startPad
+	for i, stage in ipairs(STAGES) do
+		buildingStage = i
+		building = { parts = {}, pivots = {}, coins = {}, after = {} }
+		cx, cy = 0, 0
+		stage[1]()
+		make.fillCoins(0)
+		stageDecor(i, 0)
+		local coins = building.coins
+		local turn = CONFIG.Turns and stage[2] or 0
+		local pad = checkpointPad(i, i == #STAGES, stage[2] or 0)
+		local frame = place * CFrame.Angles(0, math.rad(heading), 0)
+		local floor = placeStage(frame, heading)
+		-- откуда начинается этап, куда смотрит и ниже какой высоты игрок считается упавшим
+		before:SetAttribute("Exit", heading)
+		before:SetAttribute("FallY", floor - 26)
+		checkpointPads[i] = pad
+		coinSpots[i] = {}
+		for index, coin in ipairs(coins) do
+			coinSpots[i][index] = coin.Position
+		end
+		-- следующий этап: прямо или от боковой стороны площадки
+		heading += turn
+		if turn == 0 then
+			place = CFrame.new(frame * Vector3.new(cx, cy, 0))
+		else
+			place = CFrame.new(frame * Vector3.new(cx - W / 2, cy, 0)) * CFrame.new(CFrame.Angles(0, math.rad(heading), 0) * Vector3.new(W / 2, 0, 0))
+		end
+		before = pad
+	end
+	before:SetAttribute("Exit", heading)
+	before:SetAttribute("FallY", before.Position.Y - 40)
 end
 TOTAL_STAGES = #STAGES
 course:SetAttribute("TotalStages", TOTAL_STAGES)
@@ -2961,6 +3833,7 @@ Players.PlayerRemoving:Connect(function(player)
 	lastDoorMsg[player] = nil
 	giftClock[player] = nil
 	passes[player] = nil
+	picked[player] = nil
 end)
 
 game:BindToClose(function()
@@ -3012,6 +3885,8 @@ rewardRemote.OnServerEvent:Connect(function(player, kind)
 end)
 
 skipRemote.OnServerEvent:Connect(skipStage)
+replayRemote.OnServerEvent:Connect(replayZone)
+coinRemote.OnServerEvent:Connect(takeCoin)
 
 languageRemote.OnServerEvent:Connect(function(player, language)
 	local d = profiles[player]
@@ -3132,6 +4007,11 @@ chairRemote.OnServerEvent:Connect(function(player, action, id)
 		notify(player, { "Purchased:  %s", def.Name }, "good")
 	elseif action == "equip" then
 		if not ownsChair(player, d, def) or d.Equipped == id then return end
+		local zone = zoneOf(d.Stage + 1)
+		if (location[player] or 0) ~= 0 and def.Order < zoneChair(zone).Order and zoneOpen(player, d, zone) then
+			notify(player, { "This zone needs the %s or better", zoneChair(zone).Name }, "bad")
+			return
+		end
 		d.Equipped = id
 		applyChair(player)
 		refresh(player)
