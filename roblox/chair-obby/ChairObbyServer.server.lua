@@ -1,6 +1,7 @@
 -- ChairObbyServer: обычный Script в ServerScriptService
 -- Обби на офисном кресле. Лобби, трассу, кресла, магазин, доску рекордов
 -- и сохранение создаёт этот скрипт. Руками в Studio ничего строить не нужно.
+-- Мир 2 (зоны, этапы, украшения и вид кресел) лежит рядом, в ModuleScript с именем World2School.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,6 +9,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local Workspace = game:GetService("Workspace")
 local MarketplaceService = game:GetService("MarketplaceService")
 local RunService = game:GetService("RunService")
+local School = require(script.Parent:WaitForChild("World2School")) -- Мир 2
 
 ----------------------------------------------------------------
 -- НАСТРОЙКИ
@@ -15,19 +17,15 @@ local RunService = game:GetService("RunService")
 local CONFIG = {
 	TrackWidth = 48,               -- ширина трассы
 	PadLength = 24,                -- длина площадки чекпоинта
-	CourseVersion = 4,             -- поменял трассу? прибавь 1: старые рекорды и этапы обнулятся
 	Turns = true,                  -- трасса поворачивает; false = всё в одну линию (для проверок)
 	ZoneLength = 10,               -- этапов в зоне; награды и ворота зон настраиваются в таблице ZONES
 	CoinsPerStage = 8,             -- сколько монеток лежит на каждом этапе
-	FinishReward = 3000,           -- монеты за финиш
-	FirstFinishBonus = 3000,       -- разовый бонус за самое первое прохождение
 	FinishResetDelay = 4,          -- через сколько секунд после финиша вернуть в лобби
 	SeatBelowRoot = 1.4,           -- на сколько сиденье ниже центра персонажа: больше = сиденье ниже, меньше = выше
 	SeatForward = 0,               -- сдвиг сиденья и спинки: больше = назад, меньше = вперёд
 	AutosaveSeconds = 60,
 	BoardRefreshSeconds = 60,      -- как часто обновлять доску рекордов
 	DataStoreName = "ChairObby_v1",
-	RecordsStoreName = "ChairObby_BestTimes_W1_v4", -- трасса новая, поэтому и доска рекордов новая
 
 	-- ЗВУК. ID берутся из Toolbox: вкладка Creator Store, категория Audio,
 	-- правый клик по звуку -> Copy Asset ID. Вставь число вместо 0.
@@ -77,6 +75,7 @@ local ROBUX_SHOP: { any } = {
 		Text = "Double coins for stages and finishes, forever" },
 	{ Key = "comet", Kind = "pass", Id = 2132299709, Price = 599, Name = "Comet Chair", Chair = "comet",
 		Text = "" }, -- описание составляется само из умений кресла
+	{ Key = "bus", Kind = "pass", Id = 0, Price = 599, Name = "Rocket Bus", Chair = "bus", Text = "" },
 	{ Key = "skip1", Kind = "product", Id = 3750608626, Price = 15, Name = "1 skip", Skips = 1 },
 	{ Key = "skip5", Kind = "product", Id = 3750610963, Price = 59, Name = "5 skips", Skips = 5 },
 	{ Key = "coins1", Kind = "product", Id = 3750611135, Price = 49, Name = "Handful of coins", Coins = 1500 },
@@ -84,11 +83,18 @@ local ROBUX_SHOP: { any } = {
 	{ Key = "coins3", Kind = "product", Id = 3750612065, Price = 499, Name = "Chest of coins", Coins = 25000 },
 }
 
--- Миры: двери в лобби. Ready = true значит мир построен и открыт.
--- CoinRate — во сколько раз больше монет дают в этом мире (кресла следующих миров тоже дороже).
-local WORLDS = {
-	{ Name = "Office", CoinRate = 1, Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true },
-	{ Name = "School", CoinRate = 3, Color = Color3.fromRGB(80, 150, 255), Light = Color3.fromRGB(195, 220, 255), Icon = "school" },
+-- Миры: двери в лобби. Ready = true значит мир построен.
+-- Chair — какое кресло нужно, чтобы дверь открылась (кроме этого, надо хоть раз доехать до финиша прошлого мира;
+--   у кого есть любое кресло этого мира, того пускаем сразу).
+-- CoinRate — во сколько раз больше монет дают на трассе (кресла следующих миров тоже дороже).
+-- Finish — монеты за финиш, FirstFinish — разовый бонус за самое первое прохождение (тоже умножаются на CoinRate).
+-- Packs — во сколько раз больше монет в подарках и наборах у тех, кому открыт этот мир: цены там выше.
+-- CourseVersion — поменял трассу? прибавь 1: старые этапы и рекорды этого мира обнулятся; Records — имя доски рекордов.
+local WORLDS: { any } = {
+	{ Name = "Office", CoinRate = 1, Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true,
+		Finish = 3000, FirstFinish = 3000, Packs = 1, CourseVersion = 4, Records = "ChairObby_BestTimes_W1_v4" },
+	{ Name = "School", CoinRate = 3, Color = Color3.fromRGB(80, 150, 255), Light = Color3.fromRGB(195, 220, 255), Icon = "school", Ready = true,
+		Chair = "gold", Finish = 8000, FirstFinish = 24000, Packs = 20, CourseVersion = 1, Records = "ChairObby_BestTimes_W2_v1" },
 	{ Name = "Airport", CoinRate = 10, Color = Color3.fromRGB(255, 160, 40), Light = Color3.fromRGB(255, 225, 185), Icon = "airport" },
 	{ Name = "Skyscraper", CoinRate = 30, Color = Color3.fromRGB(180, 90, 255), Light = Color3.fromRGB(230, 205, 255), Icon = "skyscraper" },
 	{ Name = "Space", CoinRate = 100, Color = Color3.fromRGB(255, 70, 120), Light = Color3.fromRGB(255, 200, 215), Icon = "space" },
@@ -98,19 +104,36 @@ local WORLDS = {
 -- Speed и Jump — скорость и прыжок, Coins — во сколько раз больше монет за этапы и финиш.
 -- DoubleJump — второй прыжок в воздухе, Dash — рывок вперёд (DashCooldown — перезарядка в секундах, обычно 4),
 -- Shield — сколько ударов щит прощает подряд (ShieldCooldown — за сколько секунд возвращается один заряд, обычно 30).
+-- Умения кресел Мира 2: Triple — третий прыжок в воздухе, Ram — рывок пробивает стены, Glide — держишь прыжок и планируешь,
+-- Magnet — монетки летят к игроку.
+-- Rank — сила кресла: ворота пускают кресло с таким же или большим числом. Поэтому «Комета» (6.5) сильнее первого
+-- кресла Школы, но слабее второго.
 local CHAIRS: { any } = {
-	{ Id = "basic", World = 1, Style = "basic", Name = "Basic Chair", Price = 0, Speed = 20, Jump = 50, Coins = 1 },
-	{ Id = "boss", World = 1, Style = "boss", Name = "Boss Chair", Price = 600, Speed = 23, Jump = 53, Coins = 1.5 },
-	{ Id = "gamer", World = 1, Style = "gamer", Name = "Gaming Chair", Price = 6000, Speed = 27, Jump = 56, Coins = 2,
+	{ Id = "basic", World = 1, Rank = 1, Style = "basic", Name = "Basic Chair", Price = 0, Speed = 20, Jump = 50, Coins = 1 },
+	{ Id = "boss", World = 1, Rank = 2, Style = "boss", Name = "Boss Chair", Price = 600, Speed = 23, Jump = 53, Coins = 1.5 },
+	{ Id = "gamer", World = 1, Rank = 3, Style = "gamer", Name = "Gaming Chair", Price = 6000, Speed = 27, Jump = 56, Coins = 2,
 		DoubleJump = true },
-	{ Id = "turbo", World = 1, Style = "turbo", Name = "Turbo Chair", Price = 25000, Speed = 31, Jump = 59, Coins = 3,
+	{ Id = "turbo", World = 1, Rank = 4, Style = "turbo", Name = "Turbo Chair", Price = 25000, Speed = 31, Jump = 59, Coins = 3,
 		DoubleJump = true, Dash = true },
-	{ Id = "gold", World = 1, Style = "gold", Name = "Golden Throne", Price = 100000, Speed = 35, Jump = 62, Coins = 4,
+	{ Id = "gold", World = 1, Rank = 5, Style = "gold", Name = "Golden Throne", Price = 100000, Speed = 35, Jump = 62, Coins = 4,
 		DoubleJump = true, Dash = true, Shield = 1 },
 	-- за Robux: Best = true значит скорость, прыжок и монеты считаются сами, чуть выше лучшего кресла за монеты
 	-- в ТОМ ЖЕ мире. В каждом мире своё сильнейшее кресло: в новом мире кресла могут быть лучше «Кометы»
-	{ Id = "comet", World = 1, Style = "comet", Name = "Comet Chair", Price = 0, Pass = "comet", Best = true,
-		DoubleJump = true, Dash = true, DashCooldown = 2, Shield = 2, ShieldCooldown = 20 },
+	{ Id = "comet", World = 1, Rank = 6.5, Style = "comet", Name = "Comet Chair", Price = 0, Pass = "comet", Best = true,
+		DoubleJump = true, Dash = true, DashCooldown = 2, Shield = 2, ShieldCooldown = 20, Ram = true },
+	-- Мир 2 · Школа
+	{ Id = "desk", World = 2, Rank = 6, Style = "desk", Name = "School Desk", Price = 150000, Speed = 36, Jump = 63, Coins = 4.5,
+		DoubleJump = true, Dash = true, Shield = 1, Magnet = true, Ram = true },
+	{ Id = "plane", World = 2, Rank = 7, Style = "plane", Name = "Paper Plane", Price = 600000, Speed = 38, Jump = 64, Coins = 6,
+		DoubleJump = true, Dash = true, DashCooldown = 3.5, Shield = 1, Magnet = true, Ram = true, Glide = true },
+	{ Id = "hoop", World = 2, Rank = 8, Style = "hoop", Name = "Basketball Chair", Price = 2000000, Speed = 39, Jump = 65, Coins = 7,
+		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 3.5, Shield = 1, Magnet = true, Ram = true, Glide = true },
+	{ Id = "chem", World = 2, Rank = 9, Style = "chem", Name = "Chemist Chair", Price = 5000000, Speed = 40, Jump = 66, Coins = 8,
+		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 3, Shield = 3, ShieldCooldown = 20, Magnet = true, Ram = true, Glide = true },
+	{ Id = "throne", World = 2, Rank = 10, Style = "throne", Name = "Principal's Throne", Price = 15000000, Speed = 41, Jump = 67, Coins = 10,
+		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 2.5, Shield = 3, ShieldCooldown = 15, Magnet = true, Ram = true, Glide = true },
+	{ Id = "bus", World = 2, Rank = 11, Style = "bus", Name = "Rocket Bus", Price = 0, Pass = "bus", Best = true,
+		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 1.5, Shield = 4, ShieldCooldown = 12, Magnet = true, Ram = true, Glide = true },
 }
 do
 	for _, c in ipairs(CHAIRS) do
@@ -124,7 +147,8 @@ do
 			c.Speed, c.Jump, c.Coins = speed + 3, jump + 3, coins + 1
 			for _, item in ipairs(ROBUX_SHOP) do
 				if item.Chair == c.Id then
-					item.Text = string.format("Coins ×%s, double jump, dash, shield. The best chair in World %d!", tostring(c.Coins), c.World)
+					item.Text = string.format(c.Triple and "Coins ×%s, triple jump, glide, wall smash, shield. The best chair in World %d!"
+						or "Coins ×%s, double jump, dash, shield. The best chair in World %d!", tostring(c.Coins), c.World)
 				end
 			end
 		end
@@ -136,7 +160,7 @@ for i, c in ipairs(CHAIRS) do
 	CHAIR_BY_ID[c.Id] = c
 end
 
--- ЗОНЫ Мира 1, по ZoneLength этапов в каждой.
+-- ЗОНЫ Мира 1, по ZoneLength этапов в каждой. Зоны Мира 2 — в модуле World2School.
 -- Chair — кресло, без которого ворота в зону закрыты (подойдёт это или любое сильнее).
 -- Reward — монеты за чекпоинт, Bonus — за пройденную зону, Coin — за монетку на трассе; всё умножается на кресло.
 -- Баланс: зона 1 сразу даёт на «Босса», дальше зону надо пройти 2-3, 3-4 и 4-6 раз.
@@ -163,13 +187,26 @@ local ZONES: { any } = {
 		{ floor = Color3.fromRGB(195, 170, 255), trim = Color3.fromRGB(120, 75, 220) },  -- лавандовый
 	} },
 }
--- в какой зоне этап
+-- Трассы миров: [мир] = всё, что нужно знать об одной трассе. Заполняется при постройке
+local courses: { any } = {}
+for world, zones in ipairs({ ZONES, School.Zones }) do
+	courses[world] = {
+		zones = zones,
+		pads = {},      -- [номер этапа] = площадка чекпоинта
+		coins = {},     -- [этап] = { места монеток }
+		start = nil,    -- площадка старта
+		total = 0,      -- сколько этапов
+		board = nil,    -- текст на доске рекордов
+		records = nil,  -- хранилище рекордов
+	}
+end
+-- в какой зоне этап (зон в каждом мире поровну)
 local function zoneOf(stage)
 	return math.clamp((stage - 1) // CONFIG.ZoneLength + 1, 1, #ZONES)
 end
 -- какое кресло нужно, чтобы ехать по этой зоне
-local function zoneChair(zone)
-	return CHAIR_BY_ID[ZONES[zone].Chair or "basic"]
+local function zoneChair(world, zone)
+	return CHAIR_BY_ID[courses[world].zones[zone].Chair or "basic"]
 end
 
 ----------------------------------------------------------------
@@ -207,6 +244,7 @@ for _, c in ipairs(CHAIRS) do
 	cfg:SetAttribute("Speed", c.Speed)
 	cfg:SetAttribute("Jump", c.Jump)
 	cfg:SetAttribute("Order", c.Order)
+	cfg:SetAttribute("Rank", c.Rank)
 	cfg:SetAttribute("Pass", c.Pass or "")
 	cfg:SetAttribute("World", c.World)
 	cfg:SetAttribute("Coins", c.Coins)
@@ -215,7 +253,10 @@ for _, c in ipairs(CHAIRS) do
 	cfg:SetAttribute("DashCooldown", c.DashCooldown or 4)
 	cfg:SetAttribute("Shield", c.Shield or 0)
 	cfg:SetAttribute("ShieldCooldown", c.ShieldCooldown or 30)
-	for zone, z in ipairs(ZONES) do
+	for _, perk in ipairs({ "Triple", "Ram", "Glide", "Magnet" }) do
+		cfg:SetAttribute(perk, c[perk] == true)
+	end
+	for zone, z in ipairs(courses[c.World].zones) do
 		if z.Chair == c.Id then
 			cfg:SetAttribute("OpensZone", zone)
 		end
@@ -263,15 +304,26 @@ publishList("Gifts", GIFTS, function(cfg, r)
 	cfg:SetAttribute("Skips", r.Skips or 0)
 	cfg:SetAttribute("Seconds", r.Minutes * 60)
 end)
-publishList("Zones", ZONES, function(cfg, z)
-	cfg:SetAttribute("Chair", z.Chair or "basic")
-end)
+do
+	local all = {}
+	for world, course in ipairs(courses) do
+		for zone, z in ipairs(course.zones) do
+			table.insert(all, { World = world, Zone = zone, Chair = z.Chair or "basic" })
+		end
+	end
+	publishList("Zones", all, function(cfg, z)
+		cfg:SetAttribute("World", z.World)
+		cfg:SetAttribute("Zone", z.Zone)
+		cfg:SetAttribute("Chair", z.Chair)
+	end)
+end
 publishList("Worlds", WORLDS, function(cfg, w)
 	cfg:SetAttribute("DisplayName", w.Name)
 	cfg:SetAttribute("Icon", w.Icon)
 	cfg:SetAttribute("Color", w.Color)
 	cfg:SetAttribute("Ready", w.Ready == true)
 	cfg:SetAttribute("CoinRate", w.CoinRate)
+	cfg:SetAttribute("Chair", w.Chair or "basic")
 end)
 
 -- Звук для клиента
@@ -310,10 +362,6 @@ air.Parent = Lighting
 -- Общие вещи
 ----------------------------------------------------------------
 local lobbySpawn          -- точка появления в лобби
-local startPad            -- площадка старта Мира 1
-local checkpointPads = {} -- [номер этапа] = площадка чекпоинта
-local TOTAL_STAGES = 0
-local boardText           -- текст на доске рекордов
 
 -- В неопубликованном плейсе DataStore выдаёт ошибку: тогда игра работает без сохранения
 local storeOk, store = pcall(function()
@@ -325,19 +373,19 @@ if not storeOk then
 		.. " и включите File > Experience Settings > Security > Enable Studio Access to API Services.")
 	store = nil
 end
-local recordsOk, recordsStore = pcall(function()
-	return DataStoreService:GetOrderedDataStore(CONFIG.RecordsStoreName)
-end)
-if not recordsOk then
-	recordsStore = nil
+for world, course in ipairs(courses) do
+	local ok, records = pcall(function()
+		return DataStoreService:GetOrderedDataStore(WORLDS[world].Records)
+	end)
+	course.records = ok and records or nil
 end
 
 local DEFAULT = {
-	Coins = 0, Wins = 0, Stage = 0, BestTime = 0,
+	Coins = 0, Wins = 0, Stage = 0, BestTime = 0, -- этап, финиши и рекорд Мира 1; у остальных миров свои, в W2, W3…
 	Skips = 1,                                    -- один пропуск этапа в подарок новичку
 	DailyDay = 0, DailyLast = 0,                  -- сколько дней подряд забрал и в какой день последний раз
 	GiftDay = 0, GiftSeconds = 0, GiftClaimed = 0, -- подарки за время в игре за сегодня
-	CourseVersion = CONFIG.CourseVersion,
+	World = 1,                                    -- в каком мире играл последний раз
 }
 
 local profiles = {}  -- [player] = данные
@@ -348,7 +396,16 @@ local lastDoorMsg = {} -- [player] = когда последний раз пок
 local giftClock = {}   -- [player] = когда последний раз прибавляли время для подарков
 local passes = {}      -- [player] = { [ключ товара] = true }: купленные навсегда товары
 local picked = {}      -- [player] = { [номер монетки] = true }: что уже собрано на этом этапе
-local coinSpots = {}   -- [этап] = { места монеток }
+
+-- Этап, рекорд и финиши игрока в этом мире. У Мира 1 они лежат прямо в сохранении, у остальных в своих таблицах
+local function progress(d, world)
+	return world == 1 and d or d["W" .. world]
+end
+-- Мир, в котором игрок сейчас; в лобби — тот, где он играл последним
+local function activeWorld(player, d)
+	local loc = location[player] or 0
+	return loc ~= 0 and loc or d.World
+end
 
 local function fmt(n)
 	local s = tostring(math.floor(n))
@@ -376,6 +433,31 @@ local function ownsChair(player, d, def)
 		return hasPass(player, def.Pass)
 	end
 	return d.Owned[def.Id] == true
+end
+
+-- Открыт ли игроку мир. Второе значение — что ещё нужно, чтобы открылся
+local function worldOpen(player, d, world)
+	local w = WORLDS[world]
+	if not w or not w.Ready then return false, nil end
+	if world == 1 then return true end
+	for _, c in ipairs(CHAIRS) do
+		if c.World >= world and ownsChair(player, d, c) then return true end
+	end
+	if progress(d, world - 1).Wins < 1 then
+		return false, { "Finish World %d first: then «%s» opens!", world - 1, w.Name }
+	end
+	for _, c in ipairs(CHAIRS) do
+		if c.Rank >= CHAIR_BY_ID[w.Chair].Rank and ownsChair(player, d, c) then return true end
+	end
+	return false, { "You need the %s or better", CHAIR_BY_ID[w.Chair].Name }
+end
+-- сколько миров открыто подряд, начиная с первого
+local function worldsOpen(player, d)
+	local count = 1
+	while worldOpen(player, d, count + 1) do
+		count += 1
+	end
+	return count
 end
 
 local function ownedString(player, d)
@@ -446,17 +528,25 @@ local function refresh(player)
 	-- клиент сам досчитывает секунды от этой отметки
 	player:SetAttribute("GiftStartedAt", Workspace:GetServerTimeNow() - d.GiftSeconds)
 	player:SetAttribute("Coins", d.Coins)
-	player:SetAttribute("Wins", d.Wins)
-	player:SetAttribute("Stage", d.Stage)
-	player:SetAttribute("BestTime", d.BestTime)
+	local world = activeWorld(player, d)
+	local here, wins = progress(d, world), 0
+	for w in ipairs(courses) do
+		wins += progress(d, w).Wins
+	end
+	player:SetAttribute("Wins", wins)
+	player:SetAttribute("World", world)
+	player:SetAttribute("WorldsOpen", worldsOpen(player, d))
+	player:SetAttribute("PackScale", WORLDS[worldsOpen(player, d)].Packs)
+	player:SetAttribute("Stage", here.Stage)
+	player:SetAttribute("BestTime", here.BestTime)
 	player:SetAttribute("OwnedChairs", ownedString(player, d))
 	player:SetAttribute("HasX2", hasPass(player, "x2coins"))
 	player:SetAttribute("Language", d.Language) -- nil, пока игрок не выбирал язык сам
 	player:SetAttribute("EquippedChair", currentChair(player, d).Id)
 	local ls = player:FindFirstChild("leaderstats")
 	if ls then
-		ls["Stage"].Value = d.Stage
-		ls["Wins"].Value = d.Wins
+		ls["Stage"].Value = here.Stage
+		ls["Wins"].Value = wins
 	end
 end
 
@@ -471,7 +561,7 @@ local function respawnCFrame(loc, stage)
 		local p = lobbySpawn.Position + Vector3.new(0, 4, 0)
 		return CFrame.lookAt(p, p + Vector3.new(1, 0, 0))
 	end
-	local pad = (stage > 0 and checkpointPads[stage]) or startPad
+	local pad = (stage > 0 and courses[loc].pads[stage]) or courses[loc].start
 	local top = pad.Position + Vector3.new(0, pad.Size.Y / 2 + 3.5, 0)
 	-- Exit — куда от этой площадки идёт трасса (в градусах)
 	return CFrame.lookAt(top, top + CFrame.Angles(0, math.rad(pad:GetAttribute("Exit") or 0), 0) * Vector3.new(1, 0, 0))
@@ -481,8 +571,8 @@ local function teleport(player)
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
-	local d = profiles[player]
-	char:PivotTo(respawnCFrame(location[player] or 0, d and d.Stage or 0))
+	local d, loc = profiles[player], location[player] or 0
+	char:PivotTo(respawnCFrame(loc, d and loc ~= 0 and progress(d, loc).Stage or 0))
 	hrp.AssemblyLinearVelocity = Vector3.zero
 end
 
@@ -906,6 +996,8 @@ function CHAIR_STYLES.comet(k)
 	k.light(violet, 15)
 end
 
+School.Styles(CHAIR_STYLES) -- кресла Мира 2
+
 local function buildChairModel(def, origin, seatTop, weldTo)
 	local kit = chairKit(origin, seatTop, weldTo)
 	CHAIR_STYLES[def.Style](kit)
@@ -942,10 +1034,10 @@ local function applyChair(player)
 end
 
 -- Открыта ли игроку зона: есть ли у него нужное кресло или любое сильнее
-local function zoneOpen(player, d, zone)
-	local need = zoneChair(zone)
+local function zoneOpen(player, d, world, zone)
+	local need = zoneChair(world, zone)
 	for _, c in ipairs(CHAIRS) do
-		if c.Order >= need.Order and ownsChair(player, d, c) then
+		if c.Rank >= need.Rank and ownsChair(player, d, c) then
 			return true
 		end
 	end
@@ -954,15 +1046,19 @@ end
 
 -- Если игрок едет на кресле слабее, чем нужно зоне, а сильное у него есть, пересаживаем
 local function matchChair(player, d)
-	local need = zoneChair(zoneOf(d.Stage + 1))
-	if currentChair(player, d).Order >= need.Order then return end
-	for i = #CHAIRS, need.Order, -1 do
-		if ownsChair(player, d, CHAIRS[i]) then
-			d.Equipped = CHAIRS[i].Id
-			applyChair(player)
-			notify(player, { "You are on the %s now: this zone needs it", CHAIRS[i].Name }, "good")
-			return
+	local world = activeWorld(player, d)
+	local need = zoneChair(world, zoneOf(progress(d, world).Stage + 1))
+	if currentChair(player, d).Rank >= need.Rank then return end
+	local best = nil
+	for _, c in ipairs(CHAIRS) do
+		if ownsChair(player, d, c) and c.Rank >= need.Rank and (not best or c.Rank > best.Rank) then
+			best = c
 		end
+	end
+	if best then
+		d.Equipped = best.Id
+		applyChair(player)
+		notify(player, { "You are on the %s now: this zone needs it", best.Name }, "good")
 	end
 end
 
@@ -984,7 +1080,8 @@ local function nameOf(userId)
 	return "Player " .. userId
 end
 
-local function refreshBoard()
+local function refreshBoard(world)
+	local boardText, recordsStore = courses[world].board, courses[world].records
 	if not boardText then return end
 	if not recordsStore then
 		boardText.Text = "Records will appear once the game is published"
@@ -1006,7 +1103,8 @@ local function refreshBoard()
 	boardText.Text = #lines > 0 and table.concat(lines, "\n") or "Nobody has finished yet. Be the first!"
 end
 
-local function submitRecord(player, t)
+local function submitRecord(player, world, t)
+	local recordsStore = courses[world].records
 	if not recordsStore then return end
 	task.spawn(function()
 		local ok, err = pcall(function()
@@ -1015,7 +1113,7 @@ local function submitRecord(player, t)
 		if not ok then
 			warn("Не удалось записать рекорд: " .. tostring(err))
 		end
-		refreshBoard()
+		refreshBoard(world)
 	end)
 end
 
@@ -1038,29 +1136,34 @@ local function enterWorld(player, worldId)
 	local d = profiles[player]
 	if not d or location[player] ~= 0 then return end
 	local world = WORLDS[worldId]
-	if not world.Ready then
+	local isOpen, reason = worldOpen(player, d, worldId)
+	if not isOpen then
 		local now = os.clock()
 		if not lastDoorMsg[player] or now - lastDoorMsg[player] > 3 then
 			lastDoorMsg[player] = now
-			notify(player, { "World %d «%s» opens soon!", worldId, world.Name }, "bad")
+			notify(player, reason or { "World %d «%s» opens soon!", worldId, world.Name }, "bad")
 		end
 		return
 	end
+	d.World = worldId
+	picked[player] = nil
 	setLocation(player, worldId)
 	matchChair(player, d)
 	refresh(player)
 	teleport(player)
-	if d.Stage > 0 then
-		notify(player, { "Continuing from checkpoint %d", d.Stage }, "good")
+	local stage = progress(d, worldId).Stage
+	if stage > 0 then
+		notify(player, { "Continuing from checkpoint %d", stage }, "good")
 	end
 end
 
--- Выдать награду и вернуть сообщение вида «+50 coins»
-local function giveReward(d, reward)
+-- Выдать награду и вернуть сообщение вида «+50 coins». Кому открыт следующий мир, монет достаётся больше (Packs)
+local function giveReward(player, d, reward)
 	local parts: { any } = {}
 	if (reward.Coins or 0) > 0 then
-		d.Coins += reward.Coins
-		table.insert(parts, { "+%s coins", fmt(reward.Coins) })
+		local coins = reward.Coins * WORLDS[worldsOpen(player, d)].Packs
+		d.Coins += coins
+		table.insert(parts, { "+%s coins", fmt(coins) })
 	end
 	if (reward.Skips or 0) > 0 then
 		d.Skips += reward.Skips
@@ -1074,7 +1177,7 @@ local function claimDaily(player)
 	if not d or not updateDaily(d) then return end
 	d.DailyDay += 1
 	d.DailyLast = today()
-	local text = giveReward(d, DAILY_REWARDS[d.DailyDay])
+	local text = giveReward(player, d, DAILY_REWARDS[d.DailyDay])
 	refresh(player)
 	notify(player, { "Day %d:  %s", d.DailyDay, text }, "good")
 end
@@ -1086,42 +1189,48 @@ local function claimGift(player)
 	local gift = GIFTS[d.GiftClaimed + 1]
 	if not gift or d.GiftSeconds < gift.Minutes * 60 then return end
 	d.GiftClaimed += 1
-	local text = giveReward(d, gift)
+	local text = giveReward(player, d, gift)
 	refresh(player)
 	notify(player, { "Gift:  %s", text }, "good")
 end
 
 -- Пропуск этапа: переносит на следующий чекпоинт без монет и без зачёта времени
 local function skipStage(player)
-	local d = profiles[player]
+	local d, world = profiles[player], location[player] or 0
 	if not d then return end
-	if (location[player] or 0) == 0 then
+	if world == 0 then
 		notify(player, "Skips only work on the track", "bad")
-	elseif d.Stage >= TOTAL_STAGES - 1 then
+		return
+	end
+	local here = progress(d, world)
+	local zone = zoneOf(here.Stage + 1)
+	if here.Stage >= courses[world].total - 1 then
 		notify(player, "You have to beat the last stage yourself!", "bad")
-	elseif not zoneOpen(player, d, zoneOf(d.Stage + 1)) then
-		notify(player, { "This zone needs the %s or better", zoneChair(zoneOf(d.Stage + 1)).Name }, "bad")
+	elseif not zoneOpen(player, d, world, zone) then
+		notify(player, { "This zone needs the %s or better", zoneChair(world, zone).Name }, "bad")
 	elseif d.Skips <= 0 then
 		notify(player, "You are out of skips", "bad")
 	else
 		d.Skips -= 1
-		d.Stage += 1
+		here.Stage += 1
 		picked[player] = nil
 		matchChair(player, d)
 		runStart[player] = nil
 		player:SetAttribute("RunStart", nil)
 		refresh(player)
 		teleport(player)
-		notify(player, { "Stage %d skipped. This run is not timed", d.Stage }, "good")
+		notify(player, { "Stage %d skipped. This run is not timed", here.Stage }, "good")
 	end
 end
 
 -- Пройти последнюю зону ещё раз: чекпоинты и монетки снова дают монеты
 local function replayZone(player)
-	local d = profiles[player]
-	if not d or location[player] ~= 1 or d.Stage < 1 then return end
-	local zone = zoneOf(d.Stage)
-	d.Stage = (zone - 1) * CONFIG.ZoneLength
+	local d, world = profiles[player], location[player] or 0
+	if not d or world == 0 then return end
+	local here = progress(d, world)
+	if here.Stage < 1 then return end
+	local zone = zoneOf(here.Stage)
+	here.Stage = (zone - 1) * CONFIG.ZoneLength
 	picked[player] = nil
 	runStart[player] = nil
 	player:SetAttribute("RunStart", nil)
@@ -1132,52 +1241,55 @@ end
 
 -- Монетка на трассе. Проверяем, что игрок на этом этапе, рядом с ней и ещё её не брал
 local function takeCoin(player, stage, index)
-	local d = profiles[player]
-	if not d or location[player] ~= 1 or stage ~= d.Stage + 1 or type(index) ~= "number" then return end
-	local spot = coinSpots[stage] and coinSpots[stage][index]
+	local d, world = profiles[player], location[player] or 0
+	if not d or world == 0 or stage ~= progress(d, world).Stage + 1 or type(index) ~= "number" then return end
+	local spots = courses[world].coins[stage]
+	local spot = spots and spots[index]
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not spot or not hrp or (hrp.Position - spot).Magnitude > 45 then return end
 	picked[player] = picked[player] or {}
 	if picked[player][index] then return end
 	picked[player][index] = true
-	earn(player, d, ZONES[zoneOf(stage)].Coin)
+	earn(player, d, courses[world].zones[zoneOf(stage)].Coin)
 	player:SetAttribute("Coins", d.Coins)
 end
 
-local function onStartGate(player)
+local function onStartGate(player, world)
 	local d = profiles[player]
-	if not d or location[player] ~= 1 or d.Stage ~= 0 or runStart[player] then return end
+	if not d or location[player] ~= world or progress(d, world).Stage ~= 0 or runStart[player] then return end
 	runStart[player] = Workspace:GetServerTimeNow()
 	player:SetAttribute("RunStart", runStart[player])
 end
 
-local function onCheckpoint(player, i)
+local function onCheckpoint(player, world, i)
 	local d = profiles[player]
-	if not d or location[player] ~= 1 or i ~= d.Stage + 1 then return end -- только следующий по порядку
-	local zone = ZONES[zoneOf(i)]
-	if not zoneOpen(player, d, zoneOf(i)) then return end -- мимо закрытых ворот не считается
+	if not d or location[player] ~= world then return end
+	local here, total = progress(d, world), courses[world].total
+	if i ~= here.Stage + 1 then return end -- только следующий по порядку
+	local zone = courses[world].zones[zoneOf(i)]
+	if not zoneOpen(player, d, world, zoneOf(i)) then return end -- мимо закрытых ворот не считается
 
-	d.Stage = i
+	here.Stage = i
 	picked[player] = nil
 	local reward = earn(player, d, zone.Reward)
 
-	if i < TOTAL_STAGES and i % CONFIG.ZoneLength == 0 then
+	if i < total and i % CONFIG.ZoneLength == 0 then
 		reward += earn(player, d, zone.Bonus)
 		matchChair(player, d)
 		refresh(player)
 		notify(player, { "Zone %d complete!   +%s coins", i // CONFIG.ZoneLength, fmt(reward) }, "good")
 		return
-	elseif i < TOTAL_STAGES then
+	elseif i < total then
 		refresh(player)
-		notify(player, { "Checkpoint %d/%d   +%s coins", i, TOTAL_STAGES, fmt(reward) }, "good")
+		notify(player, { "Checkpoint %d/%d   +%s coins", i, total, fmt(reward) }, "good")
 		return
 	end
 
 	-- ФИНИШ
-	d.Wins += 1
-	local isFirst = d.Wins == 1
-	local total = reward + earn(player, d, CONFIG.FinishReward + (isFirst and CONFIG.FirstFinishBonus or 0))
+	here.Wins += 1
+	local isFirst = here.Wins == 1
+	reward += earn(player, d, WORLDS[world].Finish + (isFirst and WORLDS[world].FirstFinish or 0))
 	local praise = isFirst and "FIRST TIME!  " or ""
 	local started = runStart[player]
 	runStart[player] = nil
@@ -1186,28 +1298,33 @@ local function onCheckpoint(player, i)
 	local msg
 	if started then
 		local t = Workspace:GetServerTimeNow() - started
-		local isRecord = d.BestTime <= 0 or t < d.BestTime
+		local isRecord = here.BestTime <= 0 or t < here.BestTime
 		if isRecord then
-			d.BestTime = t
-			submitRecord(player, t)
+			here.BestTime = t
+			submitRecord(player, world, t)
 		end
 		if isRecord and not isFirst then
 			praise = "NEW RECORD!  "
 		end
-		msg = { "FINISH! %s\n%s+%s coins", formatTime(t), praise, fmt(total) }
+		msg = { "FINISH! %s\n%s+%s coins", formatTime(t), praise, fmt(reward) }
 	else
-		msg = { "FINISH!\n%s+%s coins", praise, fmt(total) }
+		msg = { "FINISH!\n%s+%s coins", praise, fmt(reward) }
 	end
 	refresh(player)
 	notify(player, msg, "finish")
 
 	task.delay(CONFIG.FinishResetDelay, function()
-		local prof = profiles[player]
-		if prof and prof.Stage == TOTAL_STAGES then
-			prof.Stage = 0
-			picked[player] = nil
+		if profiles[player] == d and here.Stage == total then
+			here.Stage = 0
+			if location[player] == world then
+				picked[player] = nil
+				goLobby(player)
+			end
 			refresh(player)
-			goLobby(player)
+			local nextWorld = WORLDS[world + 1]
+			if isFirst and nextWorld and worldOpen(player, d, world + 1) then
+				notify(player, { "World %d «%s» is open! Go through the door", world + 1, nextWorld.Name }, "good")
+			end
 		end
 	end)
 end
@@ -1223,24 +1340,27 @@ end
 
 local lobby = Instance.new("Folder")
 lobby.Name = "Lobby"
-local course = Instance.new("Folder")
-course.Name = "Course"
-local hazards = Instance.new("Folder")
-hazards.Name = "Hazards"
-hazards.Parent = course
-local checkpointsFolder = Instance.new("Folder")
-checkpointsFolder.Name = "Checkpoints"
-checkpointsFolder.Parent = course
-local decor = Instance.new("Folder")
-decor.Name = "Decor"
-decor.Parent = course
--- то, что двигается или исчезает, но само не опасно (мигающие плитки, конвейеры, тросы)
-local movers = Instance.new("Folder")
-movers.Name = "Movers"
-movers.Parent = course
-local coinsFolder = Instance.new("Folder") -- монетки на трассе
-coinsFolder.Name = "Coins"
-coinsFolder.Parent = course
+-- Папки трассы, которая строится сейчас: у каждого мира свой набор
+local buildWorld = 0
+local course, hazards, checkpointsFolder, decor
+local movers      -- то, что двигается или исчезает, но само не опасно (мигающие плитки, конвейеры, тросы)
+local coinsFolder -- монетки на трассе
+local function startCourse(world)
+	local function folder(name, parent)
+		local f = Instance.new("Folder")
+		f.Name = name
+		f.Parent = parent
+		return f
+	end
+	buildWorld = world
+	course = folder(world == 1 and "Course" or "Course" .. world, nil)
+	hazards = folder("Hazards", course)
+	checkpointsFolder = folder("Checkpoints", course)
+	decor = folder("Decor", course)
+	movers = folder("Movers", course)
+	coinsFolder = folder("Coins", course)
+	courses[world].folder = course
+end
 
 local W = CONFIG.TrackWidth
 local COLORS = {
@@ -1544,6 +1664,8 @@ for i, world in ipairs(WORLDS) do
 	-- арка: внешняя цветная и внутренняя светящаяся
 	arch(door, DOOR_X, z, ARCH_R, 2.2, 2.4, col, Enum.Material.SmoothPlastic)
 	arch(door, DOOR_X, z, ARCH_R - 1.25, 0.4, 2.6, world.Ready and WHITE or world.Light, Enum.Material.Neon)
+	-- у построенных миров замок висит, пока игрок не открыл мир: прячет замок и пускает внутрь клиент
+	local locked = i > 1
 
 	-- сам проход: прямоугольник снизу и полукруг сверху
 	local portalMat = world.Ready and Enum.Material.Neon or Enum.Material.SmoothPlastic
@@ -1590,19 +1712,23 @@ for i, world in ipairs(WORLDS) do
 		or string.format("WORLD %d\n%s\nSOON", i, string.upper(world.Name))
 	doorText.Parent = doorGui
 
-	if not world.Ready then
+	if locked then
 		-- большой навесной замок на двери
+		local lockModel = Instance.new("Model")
+		lockModel.Name = "Lock"
+		lockModel.Parent = door
+		door:SetAttribute("World", i)
 		local lx = DOOR_X - 0.6
 		newPart({ Name = "LockBody", Size = Vector3.new(0.8, 2.6, 3.2), CFrame = CFrame.new(lx, 4, z),
-			Color = COLORS.gold, Material = Enum.Material.Metal }, door)
+			Color = COLORS.gold, Material = Enum.Material.Metal }, lockModel)
 		for _, s in ipairs({ -1, 1 }) do
 			newPart({ Name = "Shackle", Size = Vector3.new(0.5, 1.6, 0.5), CFrame = CFrame.new(lx, 6, z + s * 1.05),
-				Color = COLORS.metal, Material = Enum.Material.Metal }, door)
+				Color = COLORS.metal, Material = Enum.Material.Metal }, lockModel)
 		end
 		newPart({ Name = "ShackleTop", Size = Vector3.new(0.5, 0.5, 2.6), CFrame = CFrame.new(lx, 6.8, z),
-			Color = COLORS.metal, Material = Enum.Material.Metal }, door)
+			Color = COLORS.metal, Material = Enum.Material.Metal }, lockModel)
 		newPart({ Name = "Keyhole", Size = Vector3.new(0.2, 0.8, 0.4), CFrame = CFrame.new(lx - 0.45, 3.7, z),
-			Color = COLORS.dark }, door)
+			Color = COLORS.dark }, lockModel)
 	end
 
 	-- вращающийся значок мира над аркой
@@ -1638,8 +1764,7 @@ newPart({
 	CanCollide = false,
 }, lobby)
 
--- Витрина кресел вдоль левой стены
-local SHOWROOM_Z = LOBBY_Z1 + 12
+-- Витрины кресел: Офис вдоль левой стены, Школа напротив неё, лицом друг к другу
 local TIER_COLORS = {
 	Color3.fromRGB(150, 200, 255),
 	Color3.fromRGB(160, 100, 55),
@@ -1648,81 +1773,98 @@ local TIER_COLORS = {
 	Color3.fromRGB(255, 200, 50),
 	Color3.fromRGB(190, 90, 255),
 }
-newPart({
-	Name = "ShowroomCarpet",
-	Size = Vector3.new(16 * #CHAIRS + 8, 0.1, 16),
-	CFrame = CFrame.new(lobbyCX, 0.06, SHOWROOM_Z),
-	Color = Color3.fromRGB(130, 80, 220),
-	Material = Enum.Material.Fabric,
-	CanCollide = false,
-}, lobby)
-local shopSign = newPart({
-	Name = "ShopSign",
-	Size = Vector3.new(60, 6, 1),
-	CFrame = CFrame.new(lobbyCX, 13, LOBBY_Z1 + 2),
-	Color = Color3.fromRGB(130, 80, 220),
-	Material = Enum.Material.SmoothPlastic,
-}, lobby)
-sign(shopSign, Enum.NormalId.Back, "CHAIR SHOP", COLORS.gold)
+for world, spot in ipairs({
+	{ z = LOBBY_Z1 + 12, face = 1, color = Color3.fromRGB(130, 80, 220), title = "CHAIR SHOP" },
+	{ z = 58, face = -1, color = Color3.fromRGB(50, 120, 230), title = "SCHOOL CHAIRS" },
+}) do
+	local list = {}
+	for _, def in ipairs(CHAIRS) do
+		if def.World == world then
+			table.insert(list, def)
+		end
+	end
+	newPart({
+		Name = "ShowroomCarpet",
+		Size = Vector3.new(16 * #list + 8, 0.1, 16),
+		CFrame = CFrame.new(lobbyCX, 0.06, spot.z),
+		Color = spot.color,
+		Material = Enum.Material.Fabric,
+		CanCollide = false,
+	}, lobby)
+	local shopSign = newPart({
+		Name = "ShopSign",
+		Size = Vector3.new(60, 6, 1),
+		CFrame = CFrame.new(lobbyCX, 13, spot.z - spot.face * 10),
+		Color = spot.color,
+		Material = Enum.Material.SmoothPlastic,
+	}, lobby)
+	sign(shopSign, spot.face == 1 and Enum.NormalId.Back or Enum.NormalId.Front, spot.title, COLORS.gold)
+	for _, sx in ipairs({ -1, 1 }) do
+		newPart({ Name = "SignPost", Size = Vector3.new(1, 10, 1), CFrame = CFrame.new(lobbyCX + sx * 27, 5, spot.z - spot.face * 10), Color = spot.color }, lobby)
+	end
 
-for i, def in ipairs(CHAIRS) do
-	local x = lobbyCX + (i - (#CHAIRS + 1) / 2) * 16
-	local tierColor = TIER_COLORS[i] or COLORS.dark
-	local pedestal = newPart({
-		Name = "Pedestal",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(1, 7, 7),
-		CFrame = CFrame.new(x, 0.5, SHOWROOM_Z) * VERTICAL,
-		Color = tierColor,
+	for i, def in ipairs(list) do
+		local x = lobbyCX + (i - (#list + 1) / 2) * 16 * spot.face
+		local tierColor = TIER_COLORS[i] or COLORS.dark
+		local pedestal = newPart({
+			Name = "Pedestal",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(1, 7, 7),
+			CFrame = CFrame.new(x, 0.5, spot.z) * VERTICAL,
+			Color = tierColor,
+			Material = Enum.Material.SmoothPlastic,
+		}, lobby)
+		newPart({
+			Name = "PedestalRing",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.3, 7.6, 7.6),
+			CFrame = CFrame.new(x, 0.9, spot.z) * VERTICAL,
+			Color = tierColor,
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+		}, lobby)
+		-- кресло смотрит в центр лобби
+		local origin = CFrame.new(x, 1, spot.z) * CFrame.Angles(0, spot.face == 1 and math.pi or 0, 0)
+		local chair = buildChairModel(def, origin, 1.8, nil)
+		chair.Name = "Display_" .. def.Id
+		chair.Parent = lobby
+
+		local priceText = def.Pass and "Exclusive" or def.Price == 0 and "Free" or (fmt(def.Price) .. " coins")
+		label(pedestal, string.format("%s\n%s\nCoins ×%s", def.Name, priceText, tostring(def.Coins)),
+			(def.Price == 0 and not def.Pass) and WHITE or COLORS.gold, 10.5, 9, 3.5)
+
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.ActionText = "Open shop"
+		prompt.ObjectText = def.Name
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = 12
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = pedestal
+		prompt.Triggered:Connect(function(plr)
+			openShopRemote:FireClient(plr, world)
+		end)
+	end
+end
+
+-- Доски рекордов: Мир 1 в левом переднем углу, Мир 2 у правой стены
+for world, at in ipairs({
+	CFrame.new(LOBBY_X2 - 3, 9.5, LOBBY_Z1 + 30),
+	CFrame.new(-120, 9.5, LOBBY_Z2 - 3) * CFrame.Angles(0, math.rad(-90), 0),
+}) do
+	local board = newPart({
+		Name = "RecordsBoard",
+		Size = Vector3.new(1, 15, 28),
+		CFrame = at,
+		Color = Color3.fromRGB(30, 40, 90),
 		Material = Enum.Material.SmoothPlastic,
 	}, lobby)
 	newPart({
-		Name = "PedestalRing",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.3, 7.6, 7.6),
-		CFrame = CFrame.new(x, 0.9, SHOWROOM_Z) * VERTICAL,
-		Color = tierColor,
+		Name = "BoardFrame",
+		Size = Vector3.new(0.8, 16, 29),
+		CFrame = at * CFrame.new(0.3, 0, 0),
+		Color = COLORS.gold,
 		Material = Enum.Material.Neon,
-		CanCollide = false,
 	}, lobby)
-	-- кресло смотрит в центр лобби
-	local origin = CFrame.new(x, 1, SHOWROOM_Z) * CFrame.Angles(0, math.pi, 0)
-	local chair = buildChairModel(def, origin, 1.8, nil)
-	chair.Name = "Display_" .. def.Id
-	chair.Parent = lobby
-
-	local priceText = def.Pass and "Exclusive" or def.Price == 0 and "Free" or (fmt(def.Price) .. " coins")
-	label(pedestal, string.format("%s\n%s\nCoins ×%s", def.Name, priceText, tostring(def.Coins)),
-		(def.Price == 0 and not def.Pass) and WHITE or COLORS.gold, 10.5, 9, 3.5)
-
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Open shop"
-	prompt.ObjectText = def.Name
-	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 12
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = pedestal
-	prompt.Triggered:Connect(function(plr)
-		openShopRemote:FireClient(plr)
-	end)
-end
-
--- Доска рекордов в левом переднем углу
-local board = newPart({
-	Name = "RecordsBoard",
-	Size = Vector3.new(1, 15, 28),
-	CFrame = CFrame.new(LOBBY_X2 - 3, 9.5, LOBBY_Z1 + 30),
-	Color = Color3.fromRGB(30, 40, 90),
-	Material = Enum.Material.SmoothPlastic,
-}, lobby)
-newPart({
-	Name = "BoardFrame",
-	Size = Vector3.new(0.8, 16, 29),
-	CFrame = CFrame.new(LOBBY_X2 - 2.7, 9.5, LOBBY_Z1 + 30),
-	Color = COLORS.gold,
-	Material = Enum.Material.Neon,
-}, lobby)
-do
 	local gui = surfaceGui(board, Enum.NormalId.Left, 450) -- смотрит на игроков в лобби
 	local title = Instance.new("TextLabel")
 	title.Size = UDim2.fromScale(1, 0.17)
@@ -1730,9 +1872,9 @@ do
 	title.TextScaled = true
 	title.Font = Enum.Font.GothamBlack
 	title.TextColor3 = COLORS.gold
-	title.Text = "BEST TIME · WORLD 1"
+	title.Text = "BEST TIME · WORLD " .. world
 	title.Parent = gui
-	boardText = Instance.new("TextLabel")
+	local boardText = Instance.new("TextLabel")
 	boardText.Size = UDim2.fromScale(0.9, 0.78)
 	boardText.Position = UDim2.fromScale(0.05, 0.2)
 	boardText.BackgroundTransparency = 1
@@ -1744,6 +1886,7 @@ do
 	boardText.AutoLocalize = false -- здесь имена игроков, их переводить нельзя
 	boardText.Text = "Loading..."
 	boardText.Parent = gui
+	courses[world].board = boardText
 end
 
 ----------------------------------------------------------------
@@ -1853,7 +1996,7 @@ end
 desk(Vector3.new(-200, 0, 91), math.pi)
 desk(Vector3.new(-186, 0, 91), math.pi)
 desk(Vector3.new(-172, 0, 91), math.pi)
-whiteboard(Vector3.new(-150, 0, 97))
+whiteboard(Vector3.new(-152, 0, 97))
 cooler(Vector3.new(-226, 0, 35))
 coffeeStation(Vector3.new(-226, 0, -25))
 printer(Vector3.new(-226, 0, 55))
@@ -1861,18 +2004,19 @@ cabinet(Vector3.new(-226, 0, 68))
 cabinet(Vector3.new(-226, 0, 71))
 plant(Vector3.new(LOBBY_X1 + 5, 0, LOBBY_Z1 + 5))
 plant(Vector3.new(LOBBY_X1 + 5, 0, LOBBY_Z2 - 5))
-plant(Vector3.new(-130, 0, 95))
+plant(Vector3.new(-141, 0, 95))
 plant(Vector3.new(-105, 0, -55))
 
 ----------------------------------------------------------------
--- МИР 1: ОФИС
+-- ДЕТАЛИ ТРАССЫ: из них собираются этапы обоих миров
 ----------------------------------------------------------------
+startCourse(1)
 -- «курсор»: где начинается следующий кусок трассы и на какой высоте пол
 local cx, cy = 0, 0
 local buildingStage = 1
 
 local function stageTheme()
-	local zone = ZONES[zoneOf(buildingStage)]
+	local zone = courses[buildWorld].zones[zoneOf(buildingStage)]
 	return zone.Themes[(buildingStage - 1) % #zone.Themes + 1]
 end
 
@@ -1889,7 +2033,7 @@ local function slab(len, opts)
 	})
 	if not opts.name then
 		-- обычный пол: рисунок зоны (по нему видно скорость), яркие полосы по краям и бортик снизу
-		local pattern = ZONES[zoneOf(buildingStage)].Pattern
+		local pattern = courses[buildWorld].zones[zoneOf(buildingStage)].Pattern
 		local light = theme.floor:Lerp(Color3.new(1, 1, 1), theme.floor.G < 0.4 and 0.12 or 0.38)
 		local function tile(x, z, sizeX, sizeZ, color, material)
 			newPart({
@@ -1899,7 +2043,9 @@ local function slab(len, opts)
 		end
 		local rows = math.max(1, math.floor(len / 8 + 0.5))
 		local step = len / rows
-		if pattern == "stripes" then -- ковровые полосы поперёк
+		if type(pattern) == "function" then -- свой рисунок мира
+			pattern(tile, len, width, theme, light)
+		elseif pattern == "stripes" then -- ковровые полосы поперёк
 			for row = 1, rows, 2 do
 				tile((row - 0.5) * step, 0, step * 0.6, width - 6)
 			end
@@ -3022,6 +3168,7 @@ do
 			local top = nil
 			for _, p in ipairs(building.parts) do
 				local walkable = p.Parent == course or p.Name == "Ferry" or p.Name == "Blinker" or p.Name == "Conveyor" or p.Name == "FallTile"
+					or p.Name == "Page" or p.Name == "Disco"
 				if walkable and p:IsA("Part") and p.CanCollide and p.CFrame.LookVector.Z < -0.99 and p.Shape ~= Enum.PartType.Cylinder
 					and math.abs(x - p.Position.X) < p.Size.X / 2 - 1.2 and math.abs(z - p.Position.Z) < p.Size.Z / 2 - 1.2 then
 					top = math.max(top or -math.huge, p.Position.Y + p.Size.Y / 2)
@@ -3087,7 +3234,8 @@ end
 
 -- Площадка чекпоинта (или финиша) с невидимым датчиком. turn — куда поворачивает трасса после неё
 local function checkpointPad(i, isFinish, turn)
-	local zone = ZONES[i // CONFIG.ZoneLength + 1]
+	local world = buildWorld
+	local zone = courses[world].zones[i // CONFIG.ZoneLength + 1]
 	local zoneEnd = not isFinish and i % CONFIG.ZoneLength == 0 and zone ~= nil
 	-- на повороте и перед воротами зоны площадка квадратная
 	local len = (zoneEnd or turn ~= 0) and W or CONFIG.PadLength
@@ -3160,7 +3308,7 @@ local function checkpointPad(i, isFinish, turn)
 	if zoneEnd then
 		-- Ворота зоны: закрыты, пока у игрока нет нужного кресла (открывает их клиент, проверяет сервер)
 		local gateX = px + len / 2 - 3
-		local need = zoneChair(i // CONFIG.ZoneLength + 1)
+		local need = zoneChair(world, i // CONFIG.ZoneLength + 1)
 		local _, radius = gate(gateX, cy, zone.Color, string.format("ZONE %d · %s", i // CONFIG.ZoneLength + 1, zone.Name), Color3.new(1, 1, 1))
 		local inner = 2 * radius - 2.4
 		for _, side in ipairs({ -1, 1 }) do
@@ -3209,7 +3357,7 @@ local function checkpointPad(i, isFinish, turn)
 	trigger.Touched:Connect(function(hit)
 		local plr = playerFromHit(hit)
 		if plr then
-			onCheckpoint(plr, i)
+			onCheckpoint(plr, world, i)
 		end
 	end)
 
@@ -3241,34 +3389,33 @@ local function checkpointPad(i, isFinish, turn)
 	return pad
 end
 
--- Старт Мира 1
-startPad = newPart({
-	Name = "StartPad",
-	Size = Vector3.new(40, 2, W + 12),
-	CFrame = CFrame.new(-20, -1, 0),
-	Color = COLORS.lobby,
-	Material = Enum.Material.SmoothPlastic,
-})
+-- Площадка старта с воротами и невидимым датчиком
+local function startLine(world)
+	courses[world].start = newPart({
+		Name = "StartPad",
+		Size = Vector3.new(40, 2, W + 12),
+		CFrame = CFrame.new(-20, -1, 0),
+		Color = COLORS.lobby,
+		Material = Enum.Material.SmoothPlastic,
+	})
+	gate(0, 0, world == 1 and COLORS.checkpoint or WORLDS[world].Color,
+		string.format("WORLD %d · %s · START", world, string.upper(WORLDS[world].Name)), Color3.new(1, 1, 1))
+	newPart({
+		Name = "StartTrigger",
+		Size = Vector3.new(2, 24, W + 10),
+		CFrame = CFrame.new(1, 10, 0),
+		Transparency = 1,
+		CanCollide = false,
+		CanQuery = false,
+	}).Touched:Connect(function(hit)
+		local plr = playerFromHit(hit)
+		if plr then
+			onStartGate(plr, world)
+		end
+	end)
+end
 
--- круглые ворота «СТАРТ»
-gate(0, 0, COLORS.checkpoint, "WORLD 1 · OFFICE · START", Color3.new(1, 1, 1))
-
-local startTrigger = newPart({
-	Name = "StartTrigger",
-	Size = Vector3.new(2, 24, W + 10),
-	CFrame = CFrame.new(1, 10, 0),
-	Transparency = 1,
-	CanCollide = false,
-	CanQuery = false,
-})
-startTrigger.Touched:Connect(function(hit)
-	local plr = playerFromHit(hit)
-	if plr then
-		onStartGate(plr)
-	end
-end)
-
--- ЭТАПЫ. Каждая строка: { что стоит на этапе, поворот после него }. В конце каждого этапа ставится чекпоинт,
+-- ЭТАПЫ МИРА 1. Каждая строка: { что стоит на этапе, поворот после него }. В конце каждого этапа ставится чекпоинт,
 -- в конце последнего — финиш. Можно менять, добавлять и переставлять строки; этап 10, 20, 30 и 40 — последний в зоне,
 -- после него стоят ворота, поэтому поворота там нет.
 -- Старые ловушки: straight(длина), gaps(сколько столов, промежуток, длина стола), stairs(сколько, промежуток, подъём, длина),
@@ -3341,12 +3488,13 @@ local STAGES: { any } = {
 }
 
 ----------------------------------------------------------------
--- Украшения вокруг трассы: у каждой зоны свои. Большие вещи (GIANTS) медленно крутятся,
+-- Украшения вокруг трассы Мира 1: у каждой зоны свои. Большие вещи (GIANTS) медленно крутятся,
 -- мелкие (PROPS) стоят вдоль дороги на площадках
 ----------------------------------------------------------------
-local stageDecor
+local stageDecor, rgbPart
+local decorSets: { any } = {} -- [мир] = { Giants, Props, ZoneGiants, City }
 do
-	local function rgbPart(m, name, size, c, r, g, b, extra)
+	function rgbPart(m, name, size, c, r, g, b, extra)
 		local props: { [string]: any } = { Name = name, Size = size, CFrame = c, Color = Color3.fromRGB(r, g, b), CanCollide = false }
 		for k, v in pairs(extra or {}) do
 			props[k] = v
@@ -3534,13 +3682,14 @@ do
 			rgbPart(decor, "Pipe", Vector3.new(6, 1.6, 1.6), c * CFrame.new(0, 7.6, 2.4) * VERTICAL, 190, 195, 205, CYLINDER)
 		end,
 	}
-	local ZONE_GIANTS = {
+	local zoneGiants = {
 		{ "pencil", "mug", "notes", "ruler" },
 		{ "monitor", "mouse", "stapler", "notes" },
 		{ "box", "forklift", "tape", "notes" },
 		{ "rack", "usb", "monitor" },
 		{ "helicopter", "dish", "notes", "mug" },
 	}
+	decorSets[1] = { Giants = GIANTS, Props = PROPS, ZoneGiants = zoneGiants, City = true }
 
 	local function cloud(pos, size)
 		for _, b in ipairs({
@@ -3566,11 +3715,12 @@ do
 	function stageDecor(i, startY)
 		local zone = zoneOf(i)
 		local side = (i % 2 == 0) and 1 or -1
-		local list = ZONE_GIANTS[zone]
+		local set = decorSets[buildWorld]
+		local list = set.ZoneGiants[zone]
 		local giant = Instance.new("Model")
 		giant.Name = "Giant"
 		local center = CFrame.new(cx / 2, (startY + cy) / 2 + 7, side * (W / 2 + 19))
-		GIANTS[list[(i - 1) % #list + 1]](giant, center)
+		set.Giants[list[(i - 1) % #list + 1]](giant, center)
 		giant.WorldPivot = center
 		giant:ScaleTo(1.7)
 		giant:SetAttribute("SpinSpeed", side * 18)
@@ -3580,9 +3730,9 @@ do
 		for _, spot in ipairs({ { 9, startY }, { cx - 9, cy } }) do
 			local c = CFrame.new(spot[1], spot[2] - 1, -side * (W / 2 + 9)) * CFrame.Angles(0, math.rad(side * 90), 0)
 			newPart({ Name = "PropFloor", Size = Vector3.new(10, 1, 13), CFrame = c * CFrame.new(0, -0.5, 0), Color = stageTheme().trim, CanCollide = false }, decor)
-			PROPS[zone](c)
+			set.Props[zone](c)
 		end
-		if zone == #ZONES then
+		if zone == #ZONES and set.City then
 			tower(Vector3.new(cx * 0.3, startY - 22, side * (W / 2 + 34)), 34, Color3.fromRGB(110, 95, 170))
 			tower(Vector3.new(cx * 0.8, startY - 34, -side * (W / 2 + 40)), 40, Color3.fromRGB(85, 110, 180))
 		else
@@ -3624,28 +3774,36 @@ local function placeStage(frame, heading)
 	return floor
 end
 
-do
-	local place, heading = CFrame.new(), 0
-	local before = startPad
-	for i, stage in ipairs(STAGES) do
+-- Построить трассу мира: list — этапы, origin — где она начинается
+local function buildCourse(world, list, origin)
+	local data = courses[world]
+	local function newBuilding()
+		return { parts = {}, pivots = {}, coins = {}, after = {} }
+	end
+	building = newBuilding()
+	startLine(world)
+	placeStage(origin, 0)
+	local place, heading = origin, 0
+	local before = data.start
+	for i, stage in ipairs(list) do
 		buildingStage = i
-		building = { parts = {}, pivots = {}, coins = {}, after = {} }
+		building = newBuilding()
 		cx, cy = 0, 0
 		stage[1]()
 		make.fillCoins(0)
 		stageDecor(i, 0)
 		local coins = building.coins
 		local turn = CONFIG.Turns and stage[2] or 0
-		local pad = checkpointPad(i, i == #STAGES, stage[2] or 0)
+		local pad = checkpointPad(i, i == #list, stage[2] or 0)
 		local frame = place * CFrame.Angles(0, math.rad(heading), 0)
 		local floor = placeStage(frame, heading)
 		-- откуда начинается этап, куда смотрит и ниже какой высоты игрок считается упавшим
 		before:SetAttribute("Exit", heading)
 		before:SetAttribute("FallY", floor - 26)
-		checkpointPads[i] = pad
-		coinSpots[i] = {}
+		data.pads[i] = pad
+		data.coins[i] = {}
 		for index, coin in ipairs(coins) do
-			coinSpots[i][index] = coin.Position
+			data.coins[i][index] = coin.Position
 		end
 		-- следующий этап: прямо или от боковой стороны площадки
 		heading += turn
@@ -3658,18 +3816,52 @@ do
 	end
 	before:SetAttribute("Exit", heading)
 	before:SetAttribute("FallY", before.Position.Y - 40)
+	data.total = #list
+	course:SetAttribute("TotalStages", #list)
+	course:SetAttribute("ZoneLength", CONFIG.ZoneLength)
 end
-TOTAL_STAGES = #STAGES
-course:SetAttribute("TotalStages", TOTAL_STAGES)
-course:SetAttribute("ZoneLength", CONFIG.ZoneLength)
+buildCourse(1, STAGES, CFrame.new())
+
+----------------------------------------------------------------
+-- МИР 2: ШКОЛА. Этапы, новые ловушки и украшения — в модуле World2School, отсюда он берёт инструменты.
+-- Трасса стоит далеко в стороне от Мира 1; клиент показывает только тот мир, где едет игрок
+----------------------------------------------------------------
+do
+	startCourse(2)
+	decorSets[2] = School.Build({
+		W = W, COLORS = COLORS, PASTEL = PASTEL, VERTICAL = VERTICAL, LEFT = LEFT, RIGHT = RIGHT, make = make,
+		newPart = newPart, rgbPart = rgbPart, hazard = hazard, sign = sign, slab = slab, deskLegs = deskLegs, theme = stageTheme,
+		at = function() -- где сейчас «курсор»
+			return cx, cy
+		end,
+		move = function(dx, dy)
+			cx += dx
+			cy += dy or 0
+		end,
+		folders = function()
+			return movers, decor, course
+		end,
+		pivot = function(model, at)
+			building.pivots[model] = at
+		end,
+		straight = straight, gaps = gaps, stairs = stairs, planks = planks, puddles = puddles, spinner = spinner, sliders = sliders,
+		lasers = lasers, blinkers = blinkers, crushers = crushers, pendulums = pendulums, conveyor = conveyor, stones = stones,
+		zigzag = zigzag, maze = maze, hurdles = hurdles, hills = hills, bouncers = bouncers, rollers = rollers, ferry = ferry,
+	})
+	buildCourse(2, decorSets[2].Stages, CFrame.new(0, 0, 6000))
+end
 
 -- всё появляется разом
 lobby.Parent = Workspace
-course.Parent = Workspace
+for _, data in ipairs(courses) do
+	data.folder.Parent = Workspace
+end
 
 task.spawn(function()
 	while true do
-		refreshBoard()
+		for world in ipairs(courses) do
+			refreshBoard(world)
+		end
 		task.wait(CONFIG.BoardRefreshSeconds)
 	end
 end)
@@ -3767,12 +3959,6 @@ local function onJoin(player)
 			.. ". Сохранение для этого игрока отключено, чтобы не затереть прогресс.")
 	end
 
-	if data.CourseVersion ~= CONFIG.CourseVersion then
-		-- трасса поменялась: старый этап и рекорд к ней не подходят
-		data.CourseVersion = CONFIG.CourseVersion
-		data.Stage = 0
-		data.BestTime = 0
-	end
 	if type(data.Receipts) ~= "table" then
 		data.Receipts = {} -- номера уже выданных покупок
 	end
@@ -3792,9 +3978,29 @@ local function onJoin(player)
 	if not equipped or not (equipped.Pass or data.Owned[data.Equipped]) then
 		data.Equipped = "basic"
 	end
-	data.Stage = math.clamp(math.floor(data.Stage), 0, TOTAL_STAGES)
-	if data.Stage >= TOTAL_STAGES then
-		data.Stage = 0
+	for world, course_ in ipairs(courses) do
+		if world > 1 and type(data["W" .. world]) ~= "table" then
+			data["W" .. world] = {}
+		end
+		local here = progress(data, world)
+		for _, k in ipairs({ "Stage", "BestTime", "Wins" }) do
+			if type(here[k]) ~= "number" then
+				here[k] = 0
+			end
+		end
+		if here.CourseVersion ~= WORLDS[world].CourseVersion then
+			-- трасса поменялась: старый этап и рекорд к ней не подходят
+			here.CourseVersion = WORLDS[world].CourseVersion
+			here.Stage = 0
+			here.BestTime = 0
+		end
+		here.Stage = math.max(0, math.floor(here.Stage))
+		if here.Stage >= course_.total then
+			here.Stage = 0
+		end
+	end
+	if not courses[data.World] then
+		data.World = 1
 	end
 
 	profiles[player] = data
@@ -3900,7 +4106,7 @@ enterWorldRemote.OnServerEvent:Connect(function(player, worldId)
 	if type(worldId) ~= "number" or not WORLDS[worldId] then return end
 	if profiles[player] and location[player] == worldId then
 		notify(player, "You are already in this world", "bad")
-	elseif WORLDS[worldId].Ready and (location[player] or 0) == 0 then
+	elseif (location[player] or 0) == 0 then
 		enterWorld(player, worldId)
 	end
 end)
@@ -3932,7 +4138,7 @@ local function grantPass(player, item)
 end
 
 local function grantProduct(player, item)
-	local text = giveReward(profiles[player], item)
+	local text = giveReward(player, profiles[player], item)
 	refresh(player)
 	notify(player, { "Purchased:  %s", text }, "good")
 end
@@ -4007,10 +4213,14 @@ chairRemote.OnServerEvent:Connect(function(player, action, id)
 		notify(player, { "Purchased:  %s", def.Name }, "good")
 	elseif action == "equip" then
 		if not ownsChair(player, d, def) or d.Equipped == id then return end
-		local zone = zoneOf(d.Stage + 1)
-		if (location[player] or 0) ~= 0 and def.Order < zoneChair(zone).Order and zoneOpen(player, d, zone) then
-			notify(player, { "This zone needs the %s or better", zoneChair(zone).Name }, "bad")
-			return
+		local world = location[player] or 0
+		if world ~= 0 then
+			local zone = zoneOf(progress(d, world).Stage + 1)
+			local need = zoneChair(world, zone)
+			if def.Rank < need.Rank and zoneOpen(player, d, world, zone) then
+				notify(player, { "This zone needs the %s or better", need.Name }, "bad")
+				return
+			end
 		end
 		d.Equipped = id
 		applyChair(player)

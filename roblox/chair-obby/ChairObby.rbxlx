@@ -15,6 +15,7 @@
         <string name="Source"><![CDATA[-- ChairObbyServer: обычный Script в ServerScriptService
 -- Обби на офисном кресле. Лобби, трассу, кресла, магазин, доску рекордов
 -- и сохранение создаёт этот скрипт. Руками в Studio ничего строить не нужно.
+-- Мир 2 (зоны, этапы, украшения и вид кресел) лежит рядом, в ModuleScript с именем World2School.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,6 +23,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local Workspace = game:GetService("Workspace")
 local MarketplaceService = game:GetService("MarketplaceService")
 local RunService = game:GetService("RunService")
+local School = require(script.Parent:WaitForChild("World2School")) -- Мир 2
 
 ----------------------------------------------------------------
 -- НАСТРОЙКИ
@@ -29,19 +31,15 @@ local RunService = game:GetService("RunService")
 local CONFIG = {
 	TrackWidth = 48,               -- ширина трассы
 	PadLength = 24,                -- длина площадки чекпоинта
-	CourseVersion = 4,             -- поменял трассу? прибавь 1: старые рекорды и этапы обнулятся
 	Turns = true,                  -- трасса поворачивает; false = всё в одну линию (для проверок)
 	ZoneLength = 10,               -- этапов в зоне; награды и ворота зон настраиваются в таблице ZONES
 	CoinsPerStage = 8,             -- сколько монеток лежит на каждом этапе
-	FinishReward = 3000,           -- монеты за финиш
-	FirstFinishBonus = 3000,       -- разовый бонус за самое первое прохождение
 	FinishResetDelay = 4,          -- через сколько секунд после финиша вернуть в лобби
 	SeatBelowRoot = 1.4,           -- на сколько сиденье ниже центра персонажа: больше = сиденье ниже, меньше = выше
 	SeatForward = 0,               -- сдвиг сиденья и спинки: больше = назад, меньше = вперёд
 	AutosaveSeconds = 60,
 	BoardRefreshSeconds = 60,      -- как часто обновлять доску рекордов
 	DataStoreName = "ChairObby_v1",
-	RecordsStoreName = "ChairObby_BestTimes_W1_v4", -- трасса новая, поэтому и доска рекордов новая
 
 	-- ЗВУК. ID берутся из Toolbox: вкладка Creator Store, категория Audio,
 	-- правый клик по звуку -> Copy Asset ID. Вставь число вместо 0.
@@ -91,6 +89,7 @@ local ROBUX_SHOP: { any } = {
 		Text = "Double coins for stages and finishes, forever" },
 	{ Key = "comet", Kind = "pass", Id = 2132299709, Price = 599, Name = "Comet Chair", Chair = "comet",
 		Text = "" }, -- описание составляется само из умений кресла
+	{ Key = "bus", Kind = "pass", Id = 0, Price = 599, Name = "Rocket Bus", Chair = "bus", Text = "" },
 	{ Key = "skip1", Kind = "product", Id = 3750608626, Price = 15, Name = "1 skip", Skips = 1 },
 	{ Key = "skip5", Kind = "product", Id = 3750610963, Price = 59, Name = "5 skips", Skips = 5 },
 	{ Key = "coins1", Kind = "product", Id = 3750611135, Price = 49, Name = "Handful of coins", Coins = 1500 },
@@ -98,11 +97,18 @@ local ROBUX_SHOP: { any } = {
 	{ Key = "coins3", Kind = "product", Id = 3750612065, Price = 499, Name = "Chest of coins", Coins = 25000 },
 }
 
--- Миры: двери в лобби. Ready = true значит мир построен и открыт.
--- CoinRate — во сколько раз больше монет дают в этом мире (кресла следующих миров тоже дороже).
-local WORLDS = {
-	{ Name = "Office", CoinRate = 1, Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true },
-	{ Name = "School", CoinRate = 3, Color = Color3.fromRGB(80, 150, 255), Light = Color3.fromRGB(195, 220, 255), Icon = "school" },
+-- Миры: двери в лобби. Ready = true значит мир построен.
+-- Chair — какое кресло нужно, чтобы дверь открылась (кроме этого, надо хоть раз доехать до финиша прошлого мира;
+--   у кого есть любое кресло этого мира, того пускаем сразу).
+-- CoinRate — во сколько раз больше монет дают на трассе (кресла следующих миров тоже дороже).
+-- Finish — монеты за финиш, FirstFinish — разовый бонус за самое первое прохождение (тоже умножаются на CoinRate).
+-- Packs — во сколько раз больше монет в подарках и наборах у тех, кому открыт этот мир: цены там выше.
+-- CourseVersion — поменял трассу? прибавь 1: старые этапы и рекорды этого мира обнулятся; Records — имя доски рекордов.
+local WORLDS: { any } = {
+	{ Name = "Office", CoinRate = 1, Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true,
+		Finish = 3000, FirstFinish = 3000, Packs = 1, CourseVersion = 4, Records = "ChairObby_BestTimes_W1_v4" },
+	{ Name = "School", CoinRate = 3, Color = Color3.fromRGB(80, 150, 255), Light = Color3.fromRGB(195, 220, 255), Icon = "school", Ready = true,
+		Chair = "gold", Finish = 8000, FirstFinish = 24000, Packs = 20, CourseVersion = 1, Records = "ChairObby_BestTimes_W2_v1" },
 	{ Name = "Airport", CoinRate = 10, Color = Color3.fromRGB(255, 160, 40), Light = Color3.fromRGB(255, 225, 185), Icon = "airport" },
 	{ Name = "Skyscraper", CoinRate = 30, Color = Color3.fromRGB(180, 90, 255), Light = Color3.fromRGB(230, 205, 255), Icon = "skyscraper" },
 	{ Name = "Space", CoinRate = 100, Color = Color3.fromRGB(255, 70, 120), Light = Color3.fromRGB(255, 200, 215), Icon = "space" },
@@ -112,19 +118,36 @@ local WORLDS = {
 -- Speed и Jump — скорость и прыжок, Coins — во сколько раз больше монет за этапы и финиш.
 -- DoubleJump — второй прыжок в воздухе, Dash — рывок вперёд (DashCooldown — перезарядка в секундах, обычно 4),
 -- Shield — сколько ударов щит прощает подряд (ShieldCooldown — за сколько секунд возвращается один заряд, обычно 30).
+-- Умения кресел Мира 2: Triple — третий прыжок в воздухе, Ram — рывок пробивает стены, Glide — держишь прыжок и планируешь,
+-- Magnet — монетки летят к игроку.
+-- Rank — сила кресла: ворота пускают кресло с таким же или большим числом. Поэтому «Комета» (6.5) сильнее первого
+-- кресла Школы, но слабее второго.
 local CHAIRS: { any } = {
-	{ Id = "basic", World = 1, Style = "basic", Name = "Basic Chair", Price = 0, Speed = 20, Jump = 50, Coins = 1 },
-	{ Id = "boss", World = 1, Style = "boss", Name = "Boss Chair", Price = 600, Speed = 23, Jump = 53, Coins = 1.5 },
-	{ Id = "gamer", World = 1, Style = "gamer", Name = "Gaming Chair", Price = 6000, Speed = 27, Jump = 56, Coins = 2,
+	{ Id = "basic", World = 1, Rank = 1, Style = "basic", Name = "Basic Chair", Price = 0, Speed = 20, Jump = 50, Coins = 1 },
+	{ Id = "boss", World = 1, Rank = 2, Style = "boss", Name = "Boss Chair", Price = 600, Speed = 23, Jump = 53, Coins = 1.5 },
+	{ Id = "gamer", World = 1, Rank = 3, Style = "gamer", Name = "Gaming Chair", Price = 6000, Speed = 27, Jump = 56, Coins = 2,
 		DoubleJump = true },
-	{ Id = "turbo", World = 1, Style = "turbo", Name = "Turbo Chair", Price = 25000, Speed = 31, Jump = 59, Coins = 3,
+	{ Id = "turbo", World = 1, Rank = 4, Style = "turbo", Name = "Turbo Chair", Price = 25000, Speed = 31, Jump = 59, Coins = 3,
 		DoubleJump = true, Dash = true },
-	{ Id = "gold", World = 1, Style = "gold", Name = "Golden Throne", Price = 100000, Speed = 35, Jump = 62, Coins = 4,
+	{ Id = "gold", World = 1, Rank = 5, Style = "gold", Name = "Golden Throne", Price = 100000, Speed = 35, Jump = 62, Coins = 4,
 		DoubleJump = true, Dash = true, Shield = 1 },
 	-- за Robux: Best = true значит скорость, прыжок и монеты считаются сами, чуть выше лучшего кресла за монеты
 	-- в ТОМ ЖЕ мире. В каждом мире своё сильнейшее кресло: в новом мире кресла могут быть лучше «Кометы»
-	{ Id = "comet", World = 1, Style = "comet", Name = "Comet Chair", Price = 0, Pass = "comet", Best = true,
-		DoubleJump = true, Dash = true, DashCooldown = 2, Shield = 2, ShieldCooldown = 20 },
+	{ Id = "comet", World = 1, Rank = 6.5, Style = "comet", Name = "Comet Chair", Price = 0, Pass = "comet", Best = true,
+		DoubleJump = true, Dash = true, DashCooldown = 2, Shield = 2, ShieldCooldown = 20, Ram = true },
+	-- Мир 2 · Школа
+	{ Id = "desk", World = 2, Rank = 6, Style = "desk", Name = "School Desk", Price = 150000, Speed = 36, Jump = 63, Coins = 4.5,
+		DoubleJump = true, Dash = true, Shield = 1, Magnet = true, Ram = true },
+	{ Id = "plane", World = 2, Rank = 7, Style = "plane", Name = "Paper Plane", Price = 600000, Speed = 38, Jump = 64, Coins = 6,
+		DoubleJump = true, Dash = true, DashCooldown = 3.5, Shield = 1, Magnet = true, Ram = true, Glide = true },
+	{ Id = "hoop", World = 2, Rank = 8, Style = "hoop", Name = "Basketball Chair", Price = 2000000, Speed = 39, Jump = 65, Coins = 7,
+		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 3.5, Shield = 1, Magnet = true, Ram = true, Glide = true },
+	{ Id = "chem", World = 2, Rank = 9, Style = "chem", Name = "Chemist Chair", Price = 5000000, Speed = 40, Jump = 66, Coins = 8,
+		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 3, Shield = 3, ShieldCooldown = 20, Magnet = true, Ram = true, Glide = true },
+	{ Id = "throne", World = 2, Rank = 10, Style = "throne", Name = "Principal's Throne", Price = 15000000, Speed = 41, Jump = 67, Coins = 10,
+		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 2.5, Shield = 3, ShieldCooldown = 15, Magnet = true, Ram = true, Glide = true },
+	{ Id = "bus", World = 2, Rank = 11, Style = "bus", Name = "Rocket Bus", Price = 0, Pass = "bus", Best = true,
+		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 1.5, Shield = 4, ShieldCooldown = 12, Magnet = true, Ram = true, Glide = true },
 }
 do
 	for _, c in ipairs(CHAIRS) do
@@ -138,7 +161,8 @@ do
 			c.Speed, c.Jump, c.Coins = speed + 3, jump + 3, coins + 1
 			for _, item in ipairs(ROBUX_SHOP) do
 				if item.Chair == c.Id then
-					item.Text = string.format("Coins ×%s, double jump, dash, shield. The best chair in World %d!", tostring(c.Coins), c.World)
+					item.Text = string.format(c.Triple and "Coins ×%s, triple jump, glide, wall smash, shield. The best chair in World %d!"
+						or "Coins ×%s, double jump, dash, shield. The best chair in World %d!", tostring(c.Coins), c.World)
 				end
 			end
 		end
@@ -150,7 +174,7 @@ for i, c in ipairs(CHAIRS) do
 	CHAIR_BY_ID[c.Id] = c
 end
 
--- ЗОНЫ Мира 1, по ZoneLength этапов в каждой.
+-- ЗОНЫ Мира 1, по ZoneLength этапов в каждой. Зоны Мира 2 — в модуле World2School.
 -- Chair — кресло, без которого ворота в зону закрыты (подойдёт это или любое сильнее).
 -- Reward — монеты за чекпоинт, Bonus — за пройденную зону, Coin — за монетку на трассе; всё умножается на кресло.
 -- Баланс: зона 1 сразу даёт на «Босса», дальше зону надо пройти 2-3, 3-4 и 4-6 раз.
@@ -177,13 +201,26 @@ local ZONES: { any } = {
 		{ floor = Color3.fromRGB(195, 170, 255), trim = Color3.fromRGB(120, 75, 220) },  -- лавандовый
 	} },
 }
--- в какой зоне этап
+-- Трассы миров: [мир] = всё, что нужно знать об одной трассе. Заполняется при постройке
+local courses: { any } = {}
+for world, zones in ipairs({ ZONES, School.Zones }) do
+	courses[world] = {
+		zones = zones,
+		pads = {},      -- [номер этапа] = площадка чекпоинта
+		coins = {},     -- [этап] = { места монеток }
+		start = nil,    -- площадка старта
+		total = 0,      -- сколько этапов
+		board = nil,    -- текст на доске рекордов
+		records = nil,  -- хранилище рекордов
+	}
+end
+-- в какой зоне этап (зон в каждом мире поровну)
 local function zoneOf(stage)
 	return math.clamp((stage - 1) // CONFIG.ZoneLength + 1, 1, #ZONES)
 end
 -- какое кресло нужно, чтобы ехать по этой зоне
-local function zoneChair(zone)
-	return CHAIR_BY_ID[ZONES[zone].Chair or "basic"]
+local function zoneChair(world, zone)
+	return CHAIR_BY_ID[courses[world].zones[zone].Chair or "basic"]
 end
 
 ----------------------------------------------------------------
@@ -221,6 +258,7 @@ for _, c in ipairs(CHAIRS) do
 	cfg:SetAttribute("Speed", c.Speed)
 	cfg:SetAttribute("Jump", c.Jump)
 	cfg:SetAttribute("Order", c.Order)
+	cfg:SetAttribute("Rank", c.Rank)
 	cfg:SetAttribute("Pass", c.Pass or "")
 	cfg:SetAttribute("World", c.World)
 	cfg:SetAttribute("Coins", c.Coins)
@@ -229,7 +267,10 @@ for _, c in ipairs(CHAIRS) do
 	cfg:SetAttribute("DashCooldown", c.DashCooldown or 4)
 	cfg:SetAttribute("Shield", c.Shield or 0)
 	cfg:SetAttribute("ShieldCooldown", c.ShieldCooldown or 30)
-	for zone, z in ipairs(ZONES) do
+	for _, perk in ipairs({ "Triple", "Ram", "Glide", "Magnet" }) do
+		cfg:SetAttribute(perk, c[perk] == true)
+	end
+	for zone, z in ipairs(courses[c.World].zones) do
 		if z.Chair == c.Id then
 			cfg:SetAttribute("OpensZone", zone)
 		end
@@ -277,15 +318,26 @@ publishList("Gifts", GIFTS, function(cfg, r)
 	cfg:SetAttribute("Skips", r.Skips or 0)
 	cfg:SetAttribute("Seconds", r.Minutes * 60)
 end)
-publishList("Zones", ZONES, function(cfg, z)
-	cfg:SetAttribute("Chair", z.Chair or "basic")
-end)
+do
+	local all = {}
+	for world, course in ipairs(courses) do
+		for zone, z in ipairs(course.zones) do
+			table.insert(all, { World = world, Zone = zone, Chair = z.Chair or "basic" })
+		end
+	end
+	publishList("Zones", all, function(cfg, z)
+		cfg:SetAttribute("World", z.World)
+		cfg:SetAttribute("Zone", z.Zone)
+		cfg:SetAttribute("Chair", z.Chair)
+	end)
+end
 publishList("Worlds", WORLDS, function(cfg, w)
 	cfg:SetAttribute("DisplayName", w.Name)
 	cfg:SetAttribute("Icon", w.Icon)
 	cfg:SetAttribute("Color", w.Color)
 	cfg:SetAttribute("Ready", w.Ready == true)
 	cfg:SetAttribute("CoinRate", w.CoinRate)
+	cfg:SetAttribute("Chair", w.Chair or "basic")
 end)
 
 -- Звук для клиента
@@ -324,10 +376,6 @@ air.Parent = Lighting
 -- Общие вещи
 ----------------------------------------------------------------
 local lobbySpawn          -- точка появления в лобби
-local startPad            -- площадка старта Мира 1
-local checkpointPads = {} -- [номер этапа] = площадка чекпоинта
-local TOTAL_STAGES = 0
-local boardText           -- текст на доске рекордов
 
 -- В неопубликованном плейсе DataStore выдаёт ошибку: тогда игра работает без сохранения
 local storeOk, store = pcall(function()
@@ -339,19 +387,19 @@ if not storeOk then
 		.. " и включите File > Experience Settings > Security > Enable Studio Access to API Services.")
 	store = nil
 end
-local recordsOk, recordsStore = pcall(function()
-	return DataStoreService:GetOrderedDataStore(CONFIG.RecordsStoreName)
-end)
-if not recordsOk then
-	recordsStore = nil
+for world, course in ipairs(courses) do
+	local ok, records = pcall(function()
+		return DataStoreService:GetOrderedDataStore(WORLDS[world].Records)
+	end)
+	course.records = ok and records or nil
 end
 
 local DEFAULT = {
-	Coins = 0, Wins = 0, Stage = 0, BestTime = 0,
+	Coins = 0, Wins = 0, Stage = 0, BestTime = 0, -- этап, финиши и рекорд Мира 1; у остальных миров свои, в W2, W3…
 	Skips = 1,                                    -- один пропуск этапа в подарок новичку
 	DailyDay = 0, DailyLast = 0,                  -- сколько дней подряд забрал и в какой день последний раз
 	GiftDay = 0, GiftSeconds = 0, GiftClaimed = 0, -- подарки за время в игре за сегодня
-	CourseVersion = CONFIG.CourseVersion,
+	World = 1,                                    -- в каком мире играл последний раз
 }
 
 local profiles = {}  -- [player] = данные
@@ -362,7 +410,16 @@ local lastDoorMsg = {} -- [player] = когда последний раз пок
 local giftClock = {}   -- [player] = когда последний раз прибавляли время для подарков
 local passes = {}      -- [player] = { [ключ товара] = true }: купленные навсегда товары
 local picked = {}      -- [player] = { [номер монетки] = true }: что уже собрано на этом этапе
-local coinSpots = {}   -- [этап] = { места монеток }
+
+-- Этап, рекорд и финиши игрока в этом мире. У Мира 1 они лежат прямо в сохранении, у остальных в своих таблицах
+local function progress(d, world)
+	return world == 1 and d or d["W" .. world]
+end
+-- Мир, в котором игрок сейчас; в лобби — тот, где он играл последним
+local function activeWorld(player, d)
+	local loc = location[player] or 0
+	return loc ~= 0 and loc or d.World
+end
 
 local function fmt(n)
 	local s = tostring(math.floor(n))
@@ -390,6 +447,31 @@ local function ownsChair(player, d, def)
 		return hasPass(player, def.Pass)
 	end
 	return d.Owned[def.Id] == true
+end
+
+-- Открыт ли игроку мир. Второе значение — что ещё нужно, чтобы открылся
+local function worldOpen(player, d, world)
+	local w = WORLDS[world]
+	if not w or not w.Ready then return false, nil end
+	if world == 1 then return true end
+	for _, c in ipairs(CHAIRS) do
+		if c.World >= world and ownsChair(player, d, c) then return true end
+	end
+	if progress(d, world - 1).Wins < 1 then
+		return false, { "Finish World %d first: then «%s» opens!", world - 1, w.Name }
+	end
+	for _, c in ipairs(CHAIRS) do
+		if c.Rank >= CHAIR_BY_ID[w.Chair].Rank and ownsChair(player, d, c) then return true end
+	end
+	return false, { "You need the %s or better", CHAIR_BY_ID[w.Chair].Name }
+end
+-- сколько миров открыто подряд, начиная с первого
+local function worldsOpen(player, d)
+	local count = 1
+	while worldOpen(player, d, count + 1) do
+		count += 1
+	end
+	return count
 end
 
 local function ownedString(player, d)
@@ -460,17 +542,25 @@ local function refresh(player)
 	-- клиент сам досчитывает секунды от этой отметки
 	player:SetAttribute("GiftStartedAt", Workspace:GetServerTimeNow() - d.GiftSeconds)
 	player:SetAttribute("Coins", d.Coins)
-	player:SetAttribute("Wins", d.Wins)
-	player:SetAttribute("Stage", d.Stage)
-	player:SetAttribute("BestTime", d.BestTime)
+	local world = activeWorld(player, d)
+	local here, wins = progress(d, world), 0
+	for w in ipairs(courses) do
+		wins += progress(d, w).Wins
+	end
+	player:SetAttribute("Wins", wins)
+	player:SetAttribute("World", world)
+	player:SetAttribute("WorldsOpen", worldsOpen(player, d))
+	player:SetAttribute("PackScale", WORLDS[worldsOpen(player, d)].Packs)
+	player:SetAttribute("Stage", here.Stage)
+	player:SetAttribute("BestTime", here.BestTime)
 	player:SetAttribute("OwnedChairs", ownedString(player, d))
 	player:SetAttribute("HasX2", hasPass(player, "x2coins"))
 	player:SetAttribute("Language", d.Language) -- nil, пока игрок не выбирал язык сам
 	player:SetAttribute("EquippedChair", currentChair(player, d).Id)
 	local ls = player:FindFirstChild("leaderstats")
 	if ls then
-		ls["Stage"].Value = d.Stage
-		ls["Wins"].Value = d.Wins
+		ls["Stage"].Value = here.Stage
+		ls["Wins"].Value = wins
 	end
 end
 
@@ -485,7 +575,7 @@ local function respawnCFrame(loc, stage)
 		local p = lobbySpawn.Position + Vector3.new(0, 4, 0)
 		return CFrame.lookAt(p, p + Vector3.new(1, 0, 0))
 	end
-	local pad = (stage > 0 and checkpointPads[stage]) or startPad
+	local pad = (stage > 0 and courses[loc].pads[stage]) or courses[loc].start
 	local top = pad.Position + Vector3.new(0, pad.Size.Y / 2 + 3.5, 0)
 	-- Exit — куда от этой площадки идёт трасса (в градусах)
 	return CFrame.lookAt(top, top + CFrame.Angles(0, math.rad(pad:GetAttribute("Exit") or 0), 0) * Vector3.new(1, 0, 0))
@@ -495,8 +585,8 @@ local function teleport(player)
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
-	local d = profiles[player]
-	char:PivotTo(respawnCFrame(location[player] or 0, d and d.Stage or 0))
+	local d, loc = profiles[player], location[player] or 0
+	char:PivotTo(respawnCFrame(loc, d and loc ~= 0 and progress(d, loc).Stage or 0))
 	hrp.AssemblyLinearVelocity = Vector3.zero
 end
 
@@ -920,6 +1010,8 @@ function CHAIR_STYLES.comet(k)
 	k.light(violet, 15)
 end
 
+School.Styles(CHAIR_STYLES) -- кресла Мира 2
+
 local function buildChairModel(def, origin, seatTop, weldTo)
 	local kit = chairKit(origin, seatTop, weldTo)
 	CHAIR_STYLES[def.Style](kit)
@@ -956,10 +1048,10 @@ local function applyChair(player)
 end
 
 -- Открыта ли игроку зона: есть ли у него нужное кресло или любое сильнее
-local function zoneOpen(player, d, zone)
-	local need = zoneChair(zone)
+local function zoneOpen(player, d, world, zone)
+	local need = zoneChair(world, zone)
 	for _, c in ipairs(CHAIRS) do
-		if c.Order >= need.Order and ownsChair(player, d, c) then
+		if c.Rank >= need.Rank and ownsChair(player, d, c) then
 			return true
 		end
 	end
@@ -968,15 +1060,19 @@ end
 
 -- Если игрок едет на кресле слабее, чем нужно зоне, а сильное у него есть, пересаживаем
 local function matchChair(player, d)
-	local need = zoneChair(zoneOf(d.Stage + 1))
-	if currentChair(player, d).Order >= need.Order then return end
-	for i = #CHAIRS, need.Order, -1 do
-		if ownsChair(player, d, CHAIRS[i]) then
-			d.Equipped = CHAIRS[i].Id
-			applyChair(player)
-			notify(player, { "You are on the %s now: this zone needs it", CHAIRS[i].Name }, "good")
-			return
+	local world = activeWorld(player, d)
+	local need = zoneChair(world, zoneOf(progress(d, world).Stage + 1))
+	if currentChair(player, d).Rank >= need.Rank then return end
+	local best = nil
+	for _, c in ipairs(CHAIRS) do
+		if ownsChair(player, d, c) and c.Rank >= need.Rank and (not best or c.Rank > best.Rank) then
+			best = c
 		end
+	end
+	if best then
+		d.Equipped = best.Id
+		applyChair(player)
+		notify(player, { "You are on the %s now: this zone needs it", best.Name }, "good")
 	end
 end
 
@@ -998,7 +1094,8 @@ local function nameOf(userId)
 	return "Player " .. userId
 end
 
-local function refreshBoard()
+local function refreshBoard(world)
+	local boardText, recordsStore = courses[world].board, courses[world].records
 	if not boardText then return end
 	if not recordsStore then
 		boardText.Text = "Records will appear once the game is published"
@@ -1020,7 +1117,8 @@ local function refreshBoard()
 	boardText.Text = #lines > 0 and table.concat(lines, "\n") or "Nobody has finished yet. Be the first!"
 end
 
-local function submitRecord(player, t)
+local function submitRecord(player, world, t)
+	local recordsStore = courses[world].records
 	if not recordsStore then return end
 	task.spawn(function()
 		local ok, err = pcall(function()
@@ -1029,7 +1127,7 @@ local function submitRecord(player, t)
 		if not ok then
 			warn("Не удалось записать рекорд: " .. tostring(err))
 		end
-		refreshBoard()
+		refreshBoard(world)
 	end)
 end
 
@@ -1052,29 +1150,34 @@ local function enterWorld(player, worldId)
 	local d = profiles[player]
 	if not d or location[player] ~= 0 then return end
 	local world = WORLDS[worldId]
-	if not world.Ready then
+	local isOpen, reason = worldOpen(player, d, worldId)
+	if not isOpen then
 		local now = os.clock()
 		if not lastDoorMsg[player] or now - lastDoorMsg[player] > 3 then
 			lastDoorMsg[player] = now
-			notify(player, { "World %d «%s» opens soon!", worldId, world.Name }, "bad")
+			notify(player, reason or { "World %d «%s» opens soon!", worldId, world.Name }, "bad")
 		end
 		return
 	end
+	d.World = worldId
+	picked[player] = nil
 	setLocation(player, worldId)
 	matchChair(player, d)
 	refresh(player)
 	teleport(player)
-	if d.Stage > 0 then
-		notify(player, { "Continuing from checkpoint %d", d.Stage }, "good")
+	local stage = progress(d, worldId).Stage
+	if stage > 0 then
+		notify(player, { "Continuing from checkpoint %d", stage }, "good")
 	end
 end
 
--- Выдать награду и вернуть сообщение вида «+50 coins»
-local function giveReward(d, reward)
+-- Выдать награду и вернуть сообщение вида «+50 coins». Кому открыт следующий мир, монет достаётся больше (Packs)
+local function giveReward(player, d, reward)
 	local parts: { any } = {}
 	if (reward.Coins or 0) > 0 then
-		d.Coins += reward.Coins
-		table.insert(parts, { "+%s coins", fmt(reward.Coins) })
+		local coins = reward.Coins * WORLDS[worldsOpen(player, d)].Packs
+		d.Coins += coins
+		table.insert(parts, { "+%s coins", fmt(coins) })
 	end
 	if (reward.Skips or 0) > 0 then
 		d.Skips += reward.Skips
@@ -1088,7 +1191,7 @@ local function claimDaily(player)
 	if not d or not updateDaily(d) then return end
 	d.DailyDay += 1
 	d.DailyLast = today()
-	local text = giveReward(d, DAILY_REWARDS[d.DailyDay])
+	local text = giveReward(player, d, DAILY_REWARDS[d.DailyDay])
 	refresh(player)
 	notify(player, { "Day %d:  %s", d.DailyDay, text }, "good")
 end
@@ -1100,42 +1203,48 @@ local function claimGift(player)
 	local gift = GIFTS[d.GiftClaimed + 1]
 	if not gift or d.GiftSeconds < gift.Minutes * 60 then return end
 	d.GiftClaimed += 1
-	local text = giveReward(d, gift)
+	local text = giveReward(player, d, gift)
 	refresh(player)
 	notify(player, { "Gift:  %s", text }, "good")
 end
 
 -- Пропуск этапа: переносит на следующий чекпоинт без монет и без зачёта времени
 local function skipStage(player)
-	local d = profiles[player]
+	local d, world = profiles[player], location[player] or 0
 	if not d then return end
-	if (location[player] or 0) == 0 then
+	if world == 0 then
 		notify(player, "Skips only work on the track", "bad")
-	elseif d.Stage >= TOTAL_STAGES - 1 then
+		return
+	end
+	local here = progress(d, world)
+	local zone = zoneOf(here.Stage + 1)
+	if here.Stage >= courses[world].total - 1 then
 		notify(player, "You have to beat the last stage yourself!", "bad")
-	elseif not zoneOpen(player, d, zoneOf(d.Stage + 1)) then
-		notify(player, { "This zone needs the %s or better", zoneChair(zoneOf(d.Stage + 1)).Name }, "bad")
+	elseif not zoneOpen(player, d, world, zone) then
+		notify(player, { "This zone needs the %s or better", zoneChair(world, zone).Name }, "bad")
 	elseif d.Skips <= 0 then
 		notify(player, "You are out of skips", "bad")
 	else
 		d.Skips -= 1
-		d.Stage += 1
+		here.Stage += 1
 		picked[player] = nil
 		matchChair(player, d)
 		runStart[player] = nil
 		player:SetAttribute("RunStart", nil)
 		refresh(player)
 		teleport(player)
-		notify(player, { "Stage %d skipped. This run is not timed", d.Stage }, "good")
+		notify(player, { "Stage %d skipped. This run is not timed", here.Stage }, "good")
 	end
 end
 
 -- Пройти последнюю зону ещё раз: чекпоинты и монетки снова дают монеты
 local function replayZone(player)
-	local d = profiles[player]
-	if not d or location[player] ~= 1 or d.Stage < 1 then return end
-	local zone = zoneOf(d.Stage)
-	d.Stage = (zone - 1) * CONFIG.ZoneLength
+	local d, world = profiles[player], location[player] or 0
+	if not d or world == 0 then return end
+	local here = progress(d, world)
+	if here.Stage < 1 then return end
+	local zone = zoneOf(here.Stage)
+	here.Stage = (zone - 1) * CONFIG.ZoneLength
 	picked[player] = nil
 	runStart[player] = nil
 	player:SetAttribute("RunStart", nil)
@@ -1146,52 +1255,55 @@ end
 
 -- Монетка на трассе. Проверяем, что игрок на этом этапе, рядом с ней и ещё её не брал
 local function takeCoin(player, stage, index)
-	local d = profiles[player]
-	if not d or location[player] ~= 1 or stage ~= d.Stage + 1 or type(index) ~= "number" then return end
-	local spot = coinSpots[stage] and coinSpots[stage][index]
+	local d, world = profiles[player], location[player] or 0
+	if not d or world == 0 or stage ~= progress(d, world).Stage + 1 or type(index) ~= "number" then return end
+	local spots = courses[world].coins[stage]
+	local spot = spots and spots[index]
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not spot or not hrp or (hrp.Position - spot).Magnitude > 45 then return end
 	picked[player] = picked[player] or {}
 	if picked[player][index] then return end
 	picked[player][index] = true
-	earn(player, d, ZONES[zoneOf(stage)].Coin)
+	earn(player, d, courses[world].zones[zoneOf(stage)].Coin)
 	player:SetAttribute("Coins", d.Coins)
 end
 
-local function onStartGate(player)
+local function onStartGate(player, world)
 	local d = profiles[player]
-	if not d or location[player] ~= 1 or d.Stage ~= 0 or runStart[player] then return end
+	if not d or location[player] ~= world or progress(d, world).Stage ~= 0 or runStart[player] then return end
 	runStart[player] = Workspace:GetServerTimeNow()
 	player:SetAttribute("RunStart", runStart[player])
 end
 
-local function onCheckpoint(player, i)
+local function onCheckpoint(player, world, i)
 	local d = profiles[player]
-	if not d or location[player] ~= 1 or i ~= d.Stage + 1 then return end -- только следующий по порядку
-	local zone = ZONES[zoneOf(i)]
-	if not zoneOpen(player, d, zoneOf(i)) then return end -- мимо закрытых ворот не считается
+	if not d or location[player] ~= world then return end
+	local here, total = progress(d, world), courses[world].total
+	if i ~= here.Stage + 1 then return end -- только следующий по порядку
+	local zone = courses[world].zones[zoneOf(i)]
+	if not zoneOpen(player, d, world, zoneOf(i)) then return end -- мимо закрытых ворот не считается
 
-	d.Stage = i
+	here.Stage = i
 	picked[player] = nil
 	local reward = earn(player, d, zone.Reward)
 
-	if i < TOTAL_STAGES and i % CONFIG.ZoneLength == 0 then
+	if i < total and i % CONFIG.ZoneLength == 0 then
 		reward += earn(player, d, zone.Bonus)
 		matchChair(player, d)
 		refresh(player)
 		notify(player, { "Zone %d complete!   +%s coins", i // CONFIG.ZoneLength, fmt(reward) }, "good")
 		return
-	elseif i < TOTAL_STAGES then
+	elseif i < total then
 		refresh(player)
-		notify(player, { "Checkpoint %d/%d   +%s coins", i, TOTAL_STAGES, fmt(reward) }, "good")
+		notify(player, { "Checkpoint %d/%d   +%s coins", i, total, fmt(reward) }, "good")
 		return
 	end
 
 	-- ФИНИШ
-	d.Wins += 1
-	local isFirst = d.Wins == 1
-	local total = reward + earn(player, d, CONFIG.FinishReward + (isFirst and CONFIG.FirstFinishBonus or 0))
+	here.Wins += 1
+	local isFirst = here.Wins == 1
+	reward += earn(player, d, WORLDS[world].Finish + (isFirst and WORLDS[world].FirstFinish or 0))
 	local praise = isFirst and "FIRST TIME!  " or ""
 	local started = runStart[player]
 	runStart[player] = nil
@@ -1200,28 +1312,33 @@ local function onCheckpoint(player, i)
 	local msg
 	if started then
 		local t = Workspace:GetServerTimeNow() - started
-		local isRecord = d.BestTime <= 0 or t < d.BestTime
+		local isRecord = here.BestTime <= 0 or t < here.BestTime
 		if isRecord then
-			d.BestTime = t
-			submitRecord(player, t)
+			here.BestTime = t
+			submitRecord(player, world, t)
 		end
 		if isRecord and not isFirst then
 			praise = "NEW RECORD!  "
 		end
-		msg = { "FINISH! %s\n%s+%s coins", formatTime(t), praise, fmt(total) }
+		msg = { "FINISH! %s\n%s+%s coins", formatTime(t), praise, fmt(reward) }
 	else
-		msg = { "FINISH!\n%s+%s coins", praise, fmt(total) }
+		msg = { "FINISH!\n%s+%s coins", praise, fmt(reward) }
 	end
 	refresh(player)
 	notify(player, msg, "finish")
 
 	task.delay(CONFIG.FinishResetDelay, function()
-		local prof = profiles[player]
-		if prof and prof.Stage == TOTAL_STAGES then
-			prof.Stage = 0
-			picked[player] = nil
+		if profiles[player] == d and here.Stage == total then
+			here.Stage = 0
+			if location[player] == world then
+				picked[player] = nil
+				goLobby(player)
+			end
 			refresh(player)
-			goLobby(player)
+			local nextWorld = WORLDS[world + 1]
+			if isFirst and nextWorld and worldOpen(player, d, world + 1) then
+				notify(player, { "World %d «%s» is open! Go through the door", world + 1, nextWorld.Name }, "good")
+			end
 		end
 	end)
 end
@@ -1237,24 +1354,27 @@ end
 
 local lobby = Instance.new("Folder")
 lobby.Name = "Lobby"
-local course = Instance.new("Folder")
-course.Name = "Course"
-local hazards = Instance.new("Folder")
-hazards.Name = "Hazards"
-hazards.Parent = course
-local checkpointsFolder = Instance.new("Folder")
-checkpointsFolder.Name = "Checkpoints"
-checkpointsFolder.Parent = course
-local decor = Instance.new("Folder")
-decor.Name = "Decor"
-decor.Parent = course
--- то, что двигается или исчезает, но само не опасно (мигающие плитки, конвейеры, тросы)
-local movers = Instance.new("Folder")
-movers.Name = "Movers"
-movers.Parent = course
-local coinsFolder = Instance.new("Folder") -- монетки на трассе
-coinsFolder.Name = "Coins"
-coinsFolder.Parent = course
+-- Папки трассы, которая строится сейчас: у каждого мира свой набор
+local buildWorld = 0
+local course, hazards, checkpointsFolder, decor
+local movers      -- то, что двигается или исчезает, но само не опасно (мигающие плитки, конвейеры, тросы)
+local coinsFolder -- монетки на трассе
+local function startCourse(world)
+	local function folder(name, parent)
+		local f = Instance.new("Folder")
+		f.Name = name
+		f.Parent = parent
+		return f
+	end
+	buildWorld = world
+	course = folder(world == 1 and "Course" or "Course" .. world, nil)
+	hazards = folder("Hazards", course)
+	checkpointsFolder = folder("Checkpoints", course)
+	decor = folder("Decor", course)
+	movers = folder("Movers", course)
+	coinsFolder = folder("Coins", course)
+	courses[world].folder = course
+end
 
 local W = CONFIG.TrackWidth
 local COLORS = {
@@ -1558,6 +1678,8 @@ for i, world in ipairs(WORLDS) do
 	-- арка: внешняя цветная и внутренняя светящаяся
 	arch(door, DOOR_X, z, ARCH_R, 2.2, 2.4, col, Enum.Material.SmoothPlastic)
 	arch(door, DOOR_X, z, ARCH_R - 1.25, 0.4, 2.6, world.Ready and WHITE or world.Light, Enum.Material.Neon)
+	-- у построенных миров замок висит, пока игрок не открыл мир: прячет замок и пускает внутрь клиент
+	local locked = i > 1
 
 	-- сам проход: прямоугольник снизу и полукруг сверху
 	local portalMat = world.Ready and Enum.Material.Neon or Enum.Material.SmoothPlastic
@@ -1604,19 +1726,23 @@ for i, world in ipairs(WORLDS) do
 		or string.format("WORLD %d\n%s\nSOON", i, string.upper(world.Name))
 	doorText.Parent = doorGui
 
-	if not world.Ready then
+	if locked then
 		-- большой навесной замок на двери
+		local lockModel = Instance.new("Model")
+		lockModel.Name = "Lock"
+		lockModel.Parent = door
+		door:SetAttribute("World", i)
 		local lx = DOOR_X - 0.6
 		newPart({ Name = "LockBody", Size = Vector3.new(0.8, 2.6, 3.2), CFrame = CFrame.new(lx, 4, z),
-			Color = COLORS.gold, Material = Enum.Material.Metal }, door)
+			Color = COLORS.gold, Material = Enum.Material.Metal }, lockModel)
 		for _, s in ipairs({ -1, 1 }) do
 			newPart({ Name = "Shackle", Size = Vector3.new(0.5, 1.6, 0.5), CFrame = CFrame.new(lx, 6, z + s * 1.05),
-				Color = COLORS.metal, Material = Enum.Material.Metal }, door)
+				Color = COLORS.metal, Material = Enum.Material.Metal }, lockModel)
 		end
 		newPart({ Name = "ShackleTop", Size = Vector3.new(0.5, 0.5, 2.6), CFrame = CFrame.new(lx, 6.8, z),
-			Color = COLORS.metal, Material = Enum.Material.Metal }, door)
+			Color = COLORS.metal, Material = Enum.Material.Metal }, lockModel)
 		newPart({ Name = "Keyhole", Size = Vector3.new(0.2, 0.8, 0.4), CFrame = CFrame.new(lx - 0.45, 3.7, z),
-			Color = COLORS.dark }, door)
+			Color = COLORS.dark }, lockModel)
 	end
 
 	-- вращающийся значок мира над аркой
@@ -1652,8 +1778,7 @@ newPart({
 	CanCollide = false,
 }, lobby)
 
--- Витрина кресел вдоль левой стены
-local SHOWROOM_Z = LOBBY_Z1 + 12
+-- Витрины кресел: Офис вдоль левой стены, Школа напротив неё, лицом друг к другу
 local TIER_COLORS = {
 	Color3.fromRGB(150, 200, 255),
 	Color3.fromRGB(160, 100, 55),
@@ -1662,81 +1787,98 @@ local TIER_COLORS = {
 	Color3.fromRGB(255, 200, 50),
 	Color3.fromRGB(190, 90, 255),
 }
-newPart({
-	Name = "ShowroomCarpet",
-	Size = Vector3.new(16 * #CHAIRS + 8, 0.1, 16),
-	CFrame = CFrame.new(lobbyCX, 0.06, SHOWROOM_Z),
-	Color = Color3.fromRGB(130, 80, 220),
-	Material = Enum.Material.Fabric,
-	CanCollide = false,
-}, lobby)
-local shopSign = newPart({
-	Name = "ShopSign",
-	Size = Vector3.new(60, 6, 1),
-	CFrame = CFrame.new(lobbyCX, 13, LOBBY_Z1 + 2),
-	Color = Color3.fromRGB(130, 80, 220),
-	Material = Enum.Material.SmoothPlastic,
-}, lobby)
-sign(shopSign, Enum.NormalId.Back, "CHAIR SHOP", COLORS.gold)
+for world, spot in ipairs({
+	{ z = LOBBY_Z1 + 12, face = 1, color = Color3.fromRGB(130, 80, 220), title = "CHAIR SHOP" },
+	{ z = 58, face = -1, color = Color3.fromRGB(50, 120, 230), title = "SCHOOL CHAIRS" },
+}) do
+	local list = {}
+	for _, def in ipairs(CHAIRS) do
+		if def.World == world then
+			table.insert(list, def)
+		end
+	end
+	newPart({
+		Name = "ShowroomCarpet",
+		Size = Vector3.new(16 * #list + 8, 0.1, 16),
+		CFrame = CFrame.new(lobbyCX, 0.06, spot.z),
+		Color = spot.color,
+		Material = Enum.Material.Fabric,
+		CanCollide = false,
+	}, lobby)
+	local shopSign = newPart({
+		Name = "ShopSign",
+		Size = Vector3.new(60, 6, 1),
+		CFrame = CFrame.new(lobbyCX, 13, spot.z - spot.face * 10),
+		Color = spot.color,
+		Material = Enum.Material.SmoothPlastic,
+	}, lobby)
+	sign(shopSign, spot.face == 1 and Enum.NormalId.Back or Enum.NormalId.Front, spot.title, COLORS.gold)
+	for _, sx in ipairs({ -1, 1 }) do
+		newPart({ Name = "SignPost", Size = Vector3.new(1, 10, 1), CFrame = CFrame.new(lobbyCX + sx * 27, 5, spot.z - spot.face * 10), Color = spot.color }, lobby)
+	end
 
-for i, def in ipairs(CHAIRS) do
-	local x = lobbyCX + (i - (#CHAIRS + 1) / 2) * 16
-	local tierColor = TIER_COLORS[i] or COLORS.dark
-	local pedestal = newPart({
-		Name = "Pedestal",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(1, 7, 7),
-		CFrame = CFrame.new(x, 0.5, SHOWROOM_Z) * VERTICAL,
-		Color = tierColor,
+	for i, def in ipairs(list) do
+		local x = lobbyCX + (i - (#list + 1) / 2) * 16 * spot.face
+		local tierColor = TIER_COLORS[i] or COLORS.dark
+		local pedestal = newPart({
+			Name = "Pedestal",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(1, 7, 7),
+			CFrame = CFrame.new(x, 0.5, spot.z) * VERTICAL,
+			Color = tierColor,
+			Material = Enum.Material.SmoothPlastic,
+		}, lobby)
+		newPart({
+			Name = "PedestalRing",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.3, 7.6, 7.6),
+			CFrame = CFrame.new(x, 0.9, spot.z) * VERTICAL,
+			Color = tierColor,
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+		}, lobby)
+		-- кресло смотрит в центр лобби
+		local origin = CFrame.new(x, 1, spot.z) * CFrame.Angles(0, spot.face == 1 and math.pi or 0, 0)
+		local chair = buildChairModel(def, origin, 1.8, nil)
+		chair.Name = "Display_" .. def.Id
+		chair.Parent = lobby
+
+		local priceText = def.Pass and "Exclusive" or def.Price == 0 and "Free" or (fmt(def.Price) .. " coins")
+		label(pedestal, string.format("%s\n%s\nCoins ×%s", def.Name, priceText, tostring(def.Coins)),
+			(def.Price == 0 and not def.Pass) and WHITE or COLORS.gold, 10.5, 9, 3.5)
+
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.ActionText = "Open shop"
+		prompt.ObjectText = def.Name
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = 12
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = pedestal
+		prompt.Triggered:Connect(function(plr)
+			openShopRemote:FireClient(plr, world)
+		end)
+	end
+end
+
+-- Доски рекордов: Мир 1 в левом переднем углу, Мир 2 у правой стены
+for world, at in ipairs({
+	CFrame.new(LOBBY_X2 - 3, 9.5, LOBBY_Z1 + 30),
+	CFrame.new(-120, 9.5, LOBBY_Z2 - 3) * CFrame.Angles(0, math.rad(-90), 0),
+}) do
+	local board = newPart({
+		Name = "RecordsBoard",
+		Size = Vector3.new(1, 15, 28),
+		CFrame = at,
+		Color = Color3.fromRGB(30, 40, 90),
 		Material = Enum.Material.SmoothPlastic,
 	}, lobby)
 	newPart({
-		Name = "PedestalRing",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.3, 7.6, 7.6),
-		CFrame = CFrame.new(x, 0.9, SHOWROOM_Z) * VERTICAL,
-		Color = tierColor,
+		Name = "BoardFrame",
+		Size = Vector3.new(0.8, 16, 29),
+		CFrame = at * CFrame.new(0.3, 0, 0),
+		Color = COLORS.gold,
 		Material = Enum.Material.Neon,
-		CanCollide = false,
 	}, lobby)
-	-- кресло смотрит в центр лобби
-	local origin = CFrame.new(x, 1, SHOWROOM_Z) * CFrame.Angles(0, math.pi, 0)
-	local chair = buildChairModel(def, origin, 1.8, nil)
-	chair.Name = "Display_" .. def.Id
-	chair.Parent = lobby
-
-	local priceText = def.Pass and "Exclusive" or def.Price == 0 and "Free" or (fmt(def.Price) .. " coins")
-	label(pedestal, string.format("%s\n%s\nCoins ×%s", def.Name, priceText, tostring(def.Coins)),
-		(def.Price == 0 and not def.Pass) and WHITE or COLORS.gold, 10.5, 9, 3.5)
-
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Open shop"
-	prompt.ObjectText = def.Name
-	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 12
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = pedestal
-	prompt.Triggered:Connect(function(plr)
-		openShopRemote:FireClient(plr)
-	end)
-end
-
--- Доска рекордов в левом переднем углу
-local board = newPart({
-	Name = "RecordsBoard",
-	Size = Vector3.new(1, 15, 28),
-	CFrame = CFrame.new(LOBBY_X2 - 3, 9.5, LOBBY_Z1 + 30),
-	Color = Color3.fromRGB(30, 40, 90),
-	Material = Enum.Material.SmoothPlastic,
-}, lobby)
-newPart({
-	Name = "BoardFrame",
-	Size = Vector3.new(0.8, 16, 29),
-	CFrame = CFrame.new(LOBBY_X2 - 2.7, 9.5, LOBBY_Z1 + 30),
-	Color = COLORS.gold,
-	Material = Enum.Material.Neon,
-}, lobby)
-do
 	local gui = surfaceGui(board, Enum.NormalId.Left, 450) -- смотрит на игроков в лобби
 	local title = Instance.new("TextLabel")
 	title.Size = UDim2.fromScale(1, 0.17)
@@ -1744,9 +1886,9 @@ do
 	title.TextScaled = true
 	title.Font = Enum.Font.GothamBlack
 	title.TextColor3 = COLORS.gold
-	title.Text = "BEST TIME · WORLD 1"
+	title.Text = "BEST TIME · WORLD " .. world
 	title.Parent = gui
-	boardText = Instance.new("TextLabel")
+	local boardText = Instance.new("TextLabel")
 	boardText.Size = UDim2.fromScale(0.9, 0.78)
 	boardText.Position = UDim2.fromScale(0.05, 0.2)
 	boardText.BackgroundTransparency = 1
@@ -1758,6 +1900,7 @@ do
 	boardText.AutoLocalize = false -- здесь имена игроков, их переводить нельзя
 	boardText.Text = "Loading..."
 	boardText.Parent = gui
+	courses[world].board = boardText
 end
 
 ----------------------------------------------------------------
@@ -1867,7 +2010,7 @@ end
 desk(Vector3.new(-200, 0, 91), math.pi)
 desk(Vector3.new(-186, 0, 91), math.pi)
 desk(Vector3.new(-172, 0, 91), math.pi)
-whiteboard(Vector3.new(-150, 0, 97))
+whiteboard(Vector3.new(-152, 0, 97))
 cooler(Vector3.new(-226, 0, 35))
 coffeeStation(Vector3.new(-226, 0, -25))
 printer(Vector3.new(-226, 0, 55))
@@ -1875,18 +2018,19 @@ cabinet(Vector3.new(-226, 0, 68))
 cabinet(Vector3.new(-226, 0, 71))
 plant(Vector3.new(LOBBY_X1 + 5, 0, LOBBY_Z1 + 5))
 plant(Vector3.new(LOBBY_X1 + 5, 0, LOBBY_Z2 - 5))
-plant(Vector3.new(-130, 0, 95))
+plant(Vector3.new(-141, 0, 95))
 plant(Vector3.new(-105, 0, -55))
 
 ----------------------------------------------------------------
--- МИР 1: ОФИС
+-- ДЕТАЛИ ТРАССЫ: из них собираются этапы обоих миров
 ----------------------------------------------------------------
+startCourse(1)
 -- «курсор»: где начинается следующий кусок трассы и на какой высоте пол
 local cx, cy = 0, 0
 local buildingStage = 1
 
 local function stageTheme()
-	local zone = ZONES[zoneOf(buildingStage)]
+	local zone = courses[buildWorld].zones[zoneOf(buildingStage)]
 	return zone.Themes[(buildingStage - 1) % #zone.Themes + 1]
 end
 
@@ -1903,7 +2047,7 @@ local function slab(len, opts)
 	})
 	if not opts.name then
 		-- обычный пол: рисунок зоны (по нему видно скорость), яркие полосы по краям и бортик снизу
-		local pattern = ZONES[zoneOf(buildingStage)].Pattern
+		local pattern = courses[buildWorld].zones[zoneOf(buildingStage)].Pattern
 		local light = theme.floor:Lerp(Color3.new(1, 1, 1), theme.floor.G < 0.4 and 0.12 or 0.38)
 		local function tile(x, z, sizeX, sizeZ, color, material)
 			newPart({
@@ -1913,7 +2057,9 @@ local function slab(len, opts)
 		end
 		local rows = math.max(1, math.floor(len / 8 + 0.5))
 		local step = len / rows
-		if pattern == "stripes" then -- ковровые полосы поперёк
+		if type(pattern) == "function" then -- свой рисунок мира
+			pattern(tile, len, width, theme, light)
+		elseif pattern == "stripes" then -- ковровые полосы поперёк
 			for row = 1, rows, 2 do
 				tile((row - 0.5) * step, 0, step * 0.6, width - 6)
 			end
@@ -3036,6 +3182,7 @@ do
 			local top = nil
 			for _, p in ipairs(building.parts) do
 				local walkable = p.Parent == course or p.Name == "Ferry" or p.Name == "Blinker" or p.Name == "Conveyor" or p.Name == "FallTile"
+					or p.Name == "Page" or p.Name == "Disco"
 				if walkable and p:IsA("Part") and p.CanCollide and p.CFrame.LookVector.Z < -0.99 and p.Shape ~= Enum.PartType.Cylinder
 					and math.abs(x - p.Position.X) < p.Size.X / 2 - 1.2 and math.abs(z - p.Position.Z) < p.Size.Z / 2 - 1.2 then
 					top = math.max(top or -math.huge, p.Position.Y + p.Size.Y / 2)
@@ -3101,7 +3248,8 @@ end
 
 -- Площадка чекпоинта (или финиша) с невидимым датчиком. turn — куда поворачивает трасса после неё
 local function checkpointPad(i, isFinish, turn)
-	local zone = ZONES[i // CONFIG.ZoneLength + 1]
+	local world = buildWorld
+	local zone = courses[world].zones[i // CONFIG.ZoneLength + 1]
 	local zoneEnd = not isFinish and i % CONFIG.ZoneLength == 0 and zone ~= nil
 	-- на повороте и перед воротами зоны площадка квадратная
 	local len = (zoneEnd or turn ~= 0) and W or CONFIG.PadLength
@@ -3174,7 +3322,7 @@ local function checkpointPad(i, isFinish, turn)
 	if zoneEnd then
 		-- Ворота зоны: закрыты, пока у игрока нет нужного кресла (открывает их клиент, проверяет сервер)
 		local gateX = px + len / 2 - 3
-		local need = zoneChair(i // CONFIG.ZoneLength + 1)
+		local need = zoneChair(world, i // CONFIG.ZoneLength + 1)
 		local _, radius = gate(gateX, cy, zone.Color, string.format("ZONE %d · %s", i // CONFIG.ZoneLength + 1, zone.Name), Color3.new(1, 1, 1))
 		local inner = 2 * radius - 2.4
 		for _, side in ipairs({ -1, 1 }) do
@@ -3223,7 +3371,7 @@ local function checkpointPad(i, isFinish, turn)
 	trigger.Touched:Connect(function(hit)
 		local plr = playerFromHit(hit)
 		if plr then
-			onCheckpoint(plr, i)
+			onCheckpoint(plr, world, i)
 		end
 	end)
 
@@ -3255,34 +3403,33 @@ local function checkpointPad(i, isFinish, turn)
 	return pad
 end
 
--- Старт Мира 1
-startPad = newPart({
-	Name = "StartPad",
-	Size = Vector3.new(40, 2, W + 12),
-	CFrame = CFrame.new(-20, -1, 0),
-	Color = COLORS.lobby,
-	Material = Enum.Material.SmoothPlastic,
-})
+-- Площадка старта с воротами и невидимым датчиком
+local function startLine(world)
+	courses[world].start = newPart({
+		Name = "StartPad",
+		Size = Vector3.new(40, 2, W + 12),
+		CFrame = CFrame.new(-20, -1, 0),
+		Color = COLORS.lobby,
+		Material = Enum.Material.SmoothPlastic,
+	})
+	gate(0, 0, world == 1 and COLORS.checkpoint or WORLDS[world].Color,
+		string.format("WORLD %d · %s · START", world, string.upper(WORLDS[world].Name)), Color3.new(1, 1, 1))
+	newPart({
+		Name = "StartTrigger",
+		Size = Vector3.new(2, 24, W + 10),
+		CFrame = CFrame.new(1, 10, 0),
+		Transparency = 1,
+		CanCollide = false,
+		CanQuery = false,
+	}).Touched:Connect(function(hit)
+		local plr = playerFromHit(hit)
+		if plr then
+			onStartGate(plr, world)
+		end
+	end)
+end
 
--- круглые ворота «СТАРТ»
-gate(0, 0, COLORS.checkpoint, "WORLD 1 · OFFICE · START", Color3.new(1, 1, 1))
-
-local startTrigger = newPart({
-	Name = "StartTrigger",
-	Size = Vector3.new(2, 24, W + 10),
-	CFrame = CFrame.new(1, 10, 0),
-	Transparency = 1,
-	CanCollide = false,
-	CanQuery = false,
-})
-startTrigger.Touched:Connect(function(hit)
-	local plr = playerFromHit(hit)
-	if plr then
-		onStartGate(plr)
-	end
-end)
-
--- ЭТАПЫ. Каждая строка: { что стоит на этапе, поворот после него }. В конце каждого этапа ставится чекпоинт,
+-- ЭТАПЫ МИРА 1. Каждая строка: { что стоит на этапе, поворот после него }. В конце каждого этапа ставится чекпоинт,
 -- в конце последнего — финиш. Можно менять, добавлять и переставлять строки; этап 10, 20, 30 и 40 — последний в зоне,
 -- после него стоят ворота, поэтому поворота там нет.
 -- Старые ловушки: straight(длина), gaps(сколько столов, промежуток, длина стола), stairs(сколько, промежуток, подъём, длина),
@@ -3355,12 +3502,13 @@ local STAGES: { any } = {
 }
 
 ----------------------------------------------------------------
--- Украшения вокруг трассы: у каждой зоны свои. Большие вещи (GIANTS) медленно крутятся,
+-- Украшения вокруг трассы Мира 1: у каждой зоны свои. Большие вещи (GIANTS) медленно крутятся,
 -- мелкие (PROPS) стоят вдоль дороги на площадках
 ----------------------------------------------------------------
-local stageDecor
+local stageDecor, rgbPart
+local decorSets: { any } = {} -- [мир] = { Giants, Props, ZoneGiants, City }
 do
-	local function rgbPart(m, name, size, c, r, g, b, extra)
+	function rgbPart(m, name, size, c, r, g, b, extra)
 		local props: { [string]: any } = { Name = name, Size = size, CFrame = c, Color = Color3.fromRGB(r, g, b), CanCollide = false }
 		for k, v in pairs(extra or {}) do
 			props[k] = v
@@ -3548,13 +3696,14 @@ do
 			rgbPart(decor, "Pipe", Vector3.new(6, 1.6, 1.6), c * CFrame.new(0, 7.6, 2.4) * VERTICAL, 190, 195, 205, CYLINDER)
 		end,
 	}
-	local ZONE_GIANTS = {
+	local zoneGiants = {
 		{ "pencil", "mug", "notes", "ruler" },
 		{ "monitor", "mouse", "stapler", "notes" },
 		{ "box", "forklift", "tape", "notes" },
 		{ "rack", "usb", "monitor" },
 		{ "helicopter", "dish", "notes", "mug" },
 	}
+	decorSets[1] = { Giants = GIANTS, Props = PROPS, ZoneGiants = zoneGiants, City = true }
 
 	local function cloud(pos, size)
 		for _, b in ipairs({
@@ -3580,11 +3729,12 @@ do
 	function stageDecor(i, startY)
 		local zone = zoneOf(i)
 		local side = (i % 2 == 0) and 1 or -1
-		local list = ZONE_GIANTS[zone]
+		local set = decorSets[buildWorld]
+		local list = set.ZoneGiants[zone]
 		local giant = Instance.new("Model")
 		giant.Name = "Giant"
 		local center = CFrame.new(cx / 2, (startY + cy) / 2 + 7, side * (W / 2 + 19))
-		GIANTS[list[(i - 1) % #list + 1]](giant, center)
+		set.Giants[list[(i - 1) % #list + 1]](giant, center)
 		giant.WorldPivot = center
 		giant:ScaleTo(1.7)
 		giant:SetAttribute("SpinSpeed", side * 18)
@@ -3594,9 +3744,9 @@ do
 		for _, spot in ipairs({ { 9, startY }, { cx - 9, cy } }) do
 			local c = CFrame.new(spot[1], spot[2] - 1, -side * (W / 2 + 9)) * CFrame.Angles(0, math.rad(side * 90), 0)
 			newPart({ Name = "PropFloor", Size = Vector3.new(10, 1, 13), CFrame = c * CFrame.new(0, -0.5, 0), Color = stageTheme().trim, CanCollide = false }, decor)
-			PROPS[zone](c)
+			set.Props[zone](c)
 		end
-		if zone == #ZONES then
+		if zone == #ZONES and set.City then
 			tower(Vector3.new(cx * 0.3, startY - 22, side * (W / 2 + 34)), 34, Color3.fromRGB(110, 95, 170))
 			tower(Vector3.new(cx * 0.8, startY - 34, -side * (W / 2 + 40)), 40, Color3.fromRGB(85, 110, 180))
 		else
@@ -3638,28 +3788,36 @@ local function placeStage(frame, heading)
 	return floor
 end
 
-do
-	local place, heading = CFrame.new(), 0
-	local before = startPad
-	for i, stage in ipairs(STAGES) do
+-- Построить трассу мира: list — этапы, origin — где она начинается
+local function buildCourse(world, list, origin)
+	local data = courses[world]
+	local function newBuilding()
+		return { parts = {}, pivots = {}, coins = {}, after = {} }
+	end
+	building = newBuilding()
+	startLine(world)
+	placeStage(origin, 0)
+	local place, heading = origin, 0
+	local before = data.start
+	for i, stage in ipairs(list) do
 		buildingStage = i
-		building = { parts = {}, pivots = {}, coins = {}, after = {} }
+		building = newBuilding()
 		cx, cy = 0, 0
 		stage[1]()
 		make.fillCoins(0)
 		stageDecor(i, 0)
 		local coins = building.coins
 		local turn = CONFIG.Turns and stage[2] or 0
-		local pad = checkpointPad(i, i == #STAGES, stage[2] or 0)
+		local pad = checkpointPad(i, i == #list, stage[2] or 0)
 		local frame = place * CFrame.Angles(0, math.rad(heading), 0)
 		local floor = placeStage(frame, heading)
 		-- откуда начинается этап, куда смотрит и ниже какой высоты игрок считается упавшим
 		before:SetAttribute("Exit", heading)
 		before:SetAttribute("FallY", floor - 26)
-		checkpointPads[i] = pad
-		coinSpots[i] = {}
+		data.pads[i] = pad
+		data.coins[i] = {}
 		for index, coin in ipairs(coins) do
-			coinSpots[i][index] = coin.Position
+			data.coins[i][index] = coin.Position
 		end
 		-- следующий этап: прямо или от боковой стороны площадки
 		heading += turn
@@ -3672,18 +3830,52 @@ do
 	end
 	before:SetAttribute("Exit", heading)
 	before:SetAttribute("FallY", before.Position.Y - 40)
+	data.total = #list
+	course:SetAttribute("TotalStages", #list)
+	course:SetAttribute("ZoneLength", CONFIG.ZoneLength)
 end
-TOTAL_STAGES = #STAGES
-course:SetAttribute("TotalStages", TOTAL_STAGES)
-course:SetAttribute("ZoneLength", CONFIG.ZoneLength)
+buildCourse(1, STAGES, CFrame.new())
+
+----------------------------------------------------------------
+-- МИР 2: ШКОЛА. Этапы, новые ловушки и украшения — в модуле World2School, отсюда он берёт инструменты.
+-- Трасса стоит далеко в стороне от Мира 1; клиент показывает только тот мир, где едет игрок
+----------------------------------------------------------------
+do
+	startCourse(2)
+	decorSets[2] = School.Build({
+		W = W, COLORS = COLORS, PASTEL = PASTEL, VERTICAL = VERTICAL, LEFT = LEFT, RIGHT = RIGHT, make = make,
+		newPart = newPart, rgbPart = rgbPart, hazard = hazard, sign = sign, slab = slab, deskLegs = deskLegs, theme = stageTheme,
+		at = function() -- где сейчас «курсор»
+			return cx, cy
+		end,
+		move = function(dx, dy)
+			cx += dx
+			cy += dy or 0
+		end,
+		folders = function()
+			return movers, decor, course
+		end,
+		pivot = function(model, at)
+			building.pivots[model] = at
+		end,
+		straight = straight, gaps = gaps, stairs = stairs, planks = planks, puddles = puddles, spinner = spinner, sliders = sliders,
+		lasers = lasers, blinkers = blinkers, crushers = crushers, pendulums = pendulums, conveyor = conveyor, stones = stones,
+		zigzag = zigzag, maze = maze, hurdles = hurdles, hills = hills, bouncers = bouncers, rollers = rollers, ferry = ferry,
+	})
+	buildCourse(2, decorSets[2].Stages, CFrame.new(0, 0, 6000))
+end
 
 -- всё появляется разом
 lobby.Parent = Workspace
-course.Parent = Workspace
+for _, data in ipairs(courses) do
+	data.folder.Parent = Workspace
+end
 
 task.spawn(function()
 	while true do
-		refreshBoard()
+		for world in ipairs(courses) do
+			refreshBoard(world)
+		end
 		task.wait(CONFIG.BoardRefreshSeconds)
 	end
 end)
@@ -3781,12 +3973,6 @@ local function onJoin(player)
 			.. ". Сохранение для этого игрока отключено, чтобы не затереть прогресс.")
 	end
 
-	if data.CourseVersion ~= CONFIG.CourseVersion then
-		-- трасса поменялась: старый этап и рекорд к ней не подходят
-		data.CourseVersion = CONFIG.CourseVersion
-		data.Stage = 0
-		data.BestTime = 0
-	end
 	if type(data.Receipts) ~= "table" then
 		data.Receipts = {} -- номера уже выданных покупок
 	end
@@ -3806,9 +3992,29 @@ local function onJoin(player)
 	if not equipped or not (equipped.Pass or data.Owned[data.Equipped]) then
 		data.Equipped = "basic"
 	end
-	data.Stage = math.clamp(math.floor(data.Stage), 0, TOTAL_STAGES)
-	if data.Stage >= TOTAL_STAGES then
-		data.Stage = 0
+	for world, course_ in ipairs(courses) do
+		if world > 1 and type(data["W" .. world]) ~= "table" then
+			data["W" .. world] = {}
+		end
+		local here = progress(data, world)
+		for _, k in ipairs({ "Stage", "BestTime", "Wins" }) do
+			if type(here[k]) ~= "number" then
+				here[k] = 0
+			end
+		end
+		if here.CourseVersion ~= WORLDS[world].CourseVersion then
+			-- трасса поменялась: старый этап и рекорд к ней не подходят
+			here.CourseVersion = WORLDS[world].CourseVersion
+			here.Stage = 0
+			here.BestTime = 0
+		end
+		here.Stage = math.max(0, math.floor(here.Stage))
+		if here.Stage >= course_.total then
+			here.Stage = 0
+		end
+	end
+	if not courses[data.World] then
+		data.World = 1
 	end
 
 	profiles[player] = data
@@ -3914,7 +4120,7 @@ enterWorldRemote.OnServerEvent:Connect(function(player, worldId)
 	if type(worldId) ~= "number" or not WORLDS[worldId] then return end
 	if profiles[player] and location[player] == worldId then
 		notify(player, "You are already in this world", "bad")
-	elseif WORLDS[worldId].Ready and (location[player] or 0) == 0 then
+	elseif (location[player] or 0) == 0 then
 		enterWorld(player, worldId)
 	end
 end)
@@ -3946,7 +4152,7 @@ local function grantPass(player, item)
 end
 
 local function grantProduct(player, item)
-	local text = giveReward(profiles[player], item)
+	local text = giveReward(player, profiles[player], item)
 	refresh(player)
 	notify(player, { "Purchased:  %s", text }, "good")
 end
@@ -4021,10 +4227,14 @@ chairRemote.OnServerEvent:Connect(function(player, action, id)
 		notify(player, { "Purchased:  %s", def.Name }, "good")
 	elseif action == "equip" then
 		if not ownsChair(player, d, def) or d.Equipped == id then return end
-		local zone = zoneOf(d.Stage + 1)
-		if (location[player] or 0) ~= 0 and def.Order < zoneChair(zone).Order and zoneOpen(player, d, zone) then
-			notify(player, { "This zone needs the %s or better", zoneChair(zone).Name }, "bad")
-			return
+		local world = location[player] or 0
+		if world ~= 0 then
+			local zone = zoneOf(progress(d, world).Stage + 1)
+			local need = zoneChair(world, zone)
+			if def.Rank < need.Rank and zoneOpen(player, d, world, zone) then
+				notify(player, { "This zone needs the %s or better", need.Name }, "bad")
+				return
+			end
 		end
 		d.Equipped = id
 		applyChair(player)
@@ -4034,16 +4244,995 @@ end)
 ]]></string>
       </Properties>
     </Item>
+    <Item class="ModuleScript" referent="3">
+      <Properties>
+        <string name="Name">World2School</string>
+        <string name="Source"><![CDATA[-- World2School: ModuleScript в ServerScriptService, рядом с ChairObbyServer
+-- МИР 2 «ШКОЛА»: зоны, этапы, новые ловушки, украшения и вид кресел.
+-- Сам этот файл ничего не запускает: его читает ChairObbyServer. Цены и умения кресел — там, в таблице CHAIRS.
+-- Надписи написаны по-английски, русский перевод лежит в таблице RU в начале ChairObbyClient.
+
+local School = {}
+
+local rgb = Color3.fromRGB
+local V = Vector3.new
+local WHITE = Color3.new(1, 1, 1)
+local PLASTIC, NEON, METAL = Enum.Material.SmoothPlastic, Enum.Material.Neon, Enum.Material.Metal
+local WOOD, FABRIC, FOIL, GLASS = Enum.Material.Wood, Enum.Material.Fabric, Enum.Material.Foil, Enum.Material.Glass
+local CYLINDER, BALL = Enum.PartType.Cylinder, Enum.PartType.Ball
+
+----------------------------------------------------------------
+-- РИСУНКИ ПОЛА. tile(x, z, длина, ширина, цвет, материал) кладёт плитку; len и width — размеры пола
+----------------------------------------------------------------
+local function courtPattern(tile, len, width) -- разметка спортзала
+	for k = -2, 2 do
+		tile(len / 2, k * width / 5.4, len, 0.3, rgb(190, 120, 60))
+	end
+	for _, z in ipairs({ -width / 2 + 5, width / 2 - 5 }) do
+		tile(len / 2, z, len, 0.9, WHITE)
+	end
+	tile(len / 2, 0, 0.9, width - 10, WHITE)
+	if len > 30 then
+		for _, x in ipairs({ 9, len - 9 }) do
+			tile(x, 0, 0.7, 16, WHITE)
+		end
+	end
+end
+local DISCO = { rgb(255, 70, 150), rgb(60, 200, 255), rgb(255, 215, 60), rgb(110, 240, 120) }
+local function dancePattern(tile, len, width) -- танцпол
+	local rows, cols = math.max(1, math.floor(len / 11 + 0.5)), 4
+	for row = 1, rows do
+		for c = 1, cols do
+			if (row + c) % 2 == 0 then
+				tile((row - 0.5) * len / rows, (c - 0.5) * width / cols - width / 2, len / rows - 2.4, width / cols - 2.4,
+					DISCO[(row * 3 + c) % #DISCO + 1]:Lerp(rgb(60, 40, 110), 0.35), NEON)
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------
+-- ЗОНЫ. Chair — кресло, без которого ворота закрыты. Reward — монеты за чекпоинт, Bonus — за пройденную зону,
+-- Coin — за монетку; всё умножается на кресло и ещё на CoinRate мира (таблица WORLDS в ChairObbyServer).
+-- Баланс: на первое кресло хватает одного прохода, дальше зону надо пройти 2-3, 3-4 и 4-5 раз.
+----------------------------------------------------------------
+School.Zones = {
+	{ Name = "HALLWAY", Chair = "gold", Reward = 350, Bonus = 1400, Coin = 40, Pattern = "checker", Color = rgb(255, 190, 40), Themes = {
+		{ floor = rgb(255, 226, 150), trim = rgb(45, 120, 220) },   -- жёлтый линолеум, синие стены
+		{ floor = rgb(160, 215, 255), trim = rgb(230, 80, 70) },    -- голубой и красный
+	} },
+	{ Name = "CLASSROOM", Chair = "desk", Reward = 700, Bonus = 2800, Coin = 80, Pattern = "planks", Color = rgb(40, 150, 95), Themes = {
+		{ floor = rgb(235, 190, 135), trim = rgb(35, 120, 80) },    -- паркет и школьная доска
+		{ floor = rgb(150, 215, 165), trim = rgb(170, 100, 50) },   -- зелёный и дерево
+	} },
+	{ Name = "SCIENCE LAB", Chair = "plane", Reward = 1300, Bonus = 5200, Coin = 150, Pattern = "grid", Color = rgb(90, 220, 90), Themes = {
+		{ floor = rgb(225, 245, 240), trim = rgb(40, 200, 140) },   -- белый кафель
+		{ floor = rgb(215, 215, 250), trim = rgb(140, 90, 240) },   -- сиреневый
+	} },
+	{ Name = "GYM", Chair = "hoop", Reward = 2300, Bonus = 9200, Coin = 270, Pattern = courtPattern, Color = rgb(255, 110, 40), Themes = {
+		{ floor = rgb(238, 172, 105), trim = rgb(220, 60, 50) },    -- паркет зала
+		{ floor = rgb(110, 175, 240), trim = rgb(255, 150, 40) },   -- синее покрытие
+	} },
+	{ Name = "PROM NIGHT", Chair = "chem", Reward = 4000, Bonus = 0, Coin = 450, Pattern = dancePattern, Color = rgb(200, 70, 230), Themes = {
+		{ floor = rgb(62, 44, 120), trim = rgb(255, 90, 190) },     -- танцпол
+		{ floor = rgb(40, 52, 118), trim = rgb(80, 220, 255) },
+	} },
+}
+
+----------------------------------------------------------------
+-- КРЕСЛА: как они выглядят. k — набор деталей из ChairObbyServer (ножки, валики, трубки, шары)
+----------------------------------------------------------------
+function School.Styles(styles)
+	-- Школьная парта: деревянное сиденье, крышка с тетрадкой и рюкзак за спинкой
+	function styles.desk(k)
+		local wood, dark, steel, red = rgb(240, 190, 120), rgb(200, 140, 75), rgb(70, 140, 230), rgb(235, 65, 65)
+		k.wheels(steel, PLASTIC, rgb(255, 205, 60), PLASTIC, rgb(255, 205, 60))
+		k.egg(V(2.9, 0.62, 2.8), CFrame.new(0, k.top - 0.3, k.fz), wood)
+		k.egg(V(2.5, 0.3, 2.4), CFrame.new(0, k.top - 0.02, k.fz), dark)
+		local f = k.backFrame(7, 1.0)
+		for _, s in ipairs({ -1, 1 }) do
+			k.chain({ V(s * 1.15, k.top - 0.4, 0.4), V(s * 1.2, k.top - 0.1, 1.15), f * V(s * 1.2, 1.4, 0.12), f * V(s * 1.05, 3.0, 0.12) }, 0.14, steel)
+			-- стойка крышки парты
+			k.chain({ V(s * 1.3, k.top - 0.4, 0.3), V(s * 1.75, k.top + 0.2, -0.4), V(s * 1.7, k.top + 1.1, -1.3) }, 0.13, steel)
+		end
+		for i, y in ipairs({ 1.0, 1.75, 2.5 }) do
+			k.roll(f, 2.7 - i * 0.1, y, -0.02, 0.3, i % 2 == 0 and dark or wood)
+		end
+		-- крышка парты перед игроком, на ней тетрадь и карандаш
+		k.piece("DeskTop", V(3.9, 0.22, 1.7), CFrame.new(0, k.top + 1.25, -1.9) * CFrame.Angles(math.rad(-6), 0, 0), wood)
+		k.chain({ V(-1.95, k.top + 1.22, -1.05), V(1.95, k.top + 1.22, -1.05) }, 0.16, dark)
+		k.piece("Notebook", V(1.2, 0.1, 0.9), CFrame.new(-0.6, k.top + 1.42, -1.95) * CFrame.Angles(math.rad(-6), math.rad(14), 0), rgb(90, 200, 120))
+		k.tube(V(0.6, k.top + 1.46, -2.3), V(1.3, k.top + 1.42, -1.6), 0.09, rgb(255, 205, 50))
+		-- рюкзак
+		k.egg(V(2.2, 2.5, 1.2), f * CFrame.new(0, 1.65, 0.85), red)
+		k.egg(V(1.6, 1.1, 0.7), f * CFrame.new(0, 1.15, 1.35), rgb(255, 215, 70))
+		k.chain({ f * V(-0.45, 2.85, 0.85), f * V(0, 3.2, 0.85), f * V(0.45, 2.85, 0.85) }, 0.1, red)
+		k.star(f * CFrame.new(0, 2.15, 1.4), 0.34, rgb(255, 240, 120), WHITE)
+		k.trail({ rgb(255, 215, 70) }, 1.4, 0.4)
+	end
+
+	-- Бумажный самолётик: белые сложенные крылья, сиденье внутри
+	function styles.plane(k)
+		local paper, shade, line, sky = rgb(252, 252, 255), rgb(214, 226, 245), rgb(90, 160, 255), rgb(70, 180, 255)
+		k.hover(paper, sky, rgb(180, 235, 255))
+		k.egg(V(2.6, 0.7, 2.7), CFrame.new(0, k.top - 0.28, k.fz), sky)
+		local f = k.backFrame(9, 1.0)
+		k.egg(V(2.3, 3.2, 0.7), f * CFrame.new(0, 1.6, 0), sky)
+		k.egg(V(1.7, 2.4, 0.5), f * CFrame.new(0, 1.65, -0.2), rgb(150, 215, 255))
+		for _, s in ipairs({ -1, 1 }) do
+			-- крыло: три сложенных листа, каждый следующий выше и короче
+			for i = 0, 2 do
+				local tilt = CFrame.Angles(math.rad(-3), math.rad(s * (18 + i * 7)), math.rad(s * (10 + i * 13)))
+				k.piece("Wing", V(3.3 - i * 0.7, 0.1, 5.2 - i * 0.7), CFrame.new(s * (1.95 - i * 0.12), k.top - 0.25 + i * 0.34, 0.75) * tilt, i == 1 and shade or paper)
+			end
+			k.chain({ V(s * 0.2, k.top - 0.1, -3.5), V(s * 1.5, k.top + 0.05, -0.6), V(s * 3.4, k.top + 0.3, 2.9) }, 0.07, line, NEON)
+			k.tube(V(s * 1.5, k.top + 0.55, 0.5), V(s * 1.45, k.top + 0.55, -0.7), 0.16, sky)
+		end
+		-- нос и киль
+		k.tube(V(0, k.top - 0.35, -1.2), V(0, k.top - 0.1, -3.7), 0.2, paper)
+		k.ball(V(0, k.top - 0.1, -3.7), 0.42, rgb(255, 90, 90))
+		k.piece("Keel", V(0.12, 1.1, 4.6), CFrame.new(0, k.top - 0.85, 0.3) * CFrame.Angles(math.rad(6), 0, 0), shade)
+		k.piece("Tail", V(0.12, 1.7, 1.5), f * CFrame.new(0, 2.7, 0.9), paper)
+		k.star(f * CFrame.new(0, 1.7, 0.5), 0.5, rgb(255, 225, 90), WHITE)
+		k.trail({ WHITE, sky }, 1.6, 0.6)
+		k.light(sky, 9)
+	end
+
+	-- Баскетбольное кресло: кресло-мяч, щит с кольцом и пружина внизу
+	function styles.hoop(k)
+		local ball, line, white, red = rgb(245, 125, 35), rgb(60, 32, 20), rgb(250, 250, 255), rgb(235, 50, 50)
+		k.wheels(rgb(60, 65, 85), PLASTIC, ball, PLASTIC, ball)
+		-- пружина под сиденьем: на ней и прыгаем
+		local coil = {}
+		for i = 0, 12 do
+			local a = i * math.rad(75)
+			coil[i + 1] = V(math.cos(a) * 0.62, 0.7 + (k.top - 1.3) * i / 12, math.sin(a) * 0.62)
+		end
+		k.chain(coil, 0.09, rgb(120, 255, 170), NEON)
+		k.egg(V(3.3, 1.5, 3.3), CFrame.new(0, k.top - 0.62, k.fz), ball)
+		k.egg(V(2.6, 0.5, 2.6), CFrame.new(0, k.top - 0.1, k.fz), line)
+		local f = k.backFrame(8, 1.05)
+		-- спинка-мяч со швами
+		k.egg(V(3.3, 3.3, 1.4), f * CFrame.new(0, 1.6, 0.1), ball)
+		k.chain({ f * V(0, 0.05, 0.62), f * V(0, 1.6, 0.86), f * V(0, 3.15, 0.62) }, 0.08, line)
+		k.chain({ f * V(-1.5, 1.6, 0.4), f * V(0, 1.6, 0.86), f * V(1.5, 1.6, 0.4) }, 0.08, line)
+		for _, s in ipairs({ -1, 1 }) do
+			k.chain({ f * V(s * 1.05, 0.5, 0.55), f * V(s * 0.62, 1.6, 0.8), f * V(s * 1.05, 2.7, 0.55) }, 0.08, line)
+			k.chain({ V(s * 1.6, k.top + 0.6, 0.6), V(s * 1.62, k.top + 0.62, -0.7) }, 0.2, white)
+			k.chain({ f * V(s * 0.8, 3.0, 0.3), f * V(s * 0.8, 4.0, 0.3) }, 0.12, rgb(60, 65, 85))
+		end
+		-- щит и кольцо с сеткой
+		k.piece("Backboard", V(2.8, 1.8, 0.16), f * CFrame.new(0, 4.6, 0.35), white)
+		k.chain({ f * V(-0.5, 4.2, 0.46), f * V(-0.5, 4.9, 0.46), f * V(0.5, 4.9, 0.46), f * V(0.5, 4.2, 0.46) }, 0.06, red, NEON, true)
+		local ring, net = {}, {}
+		for i = 0, 9 do
+			local a = math.rad(i * 36)
+			ring[i + 1] = f * V(math.cos(a) * 0.72, 4.15, 1.2 + math.sin(a) * 0.72)
+			net[i + 1] = f * V(math.cos(a) * 0.4, 3.35, 1.2 + math.sin(a) * 0.4)
+			if i % 2 == 0 then
+				k.tube(ring[i + 1], net[i + 1], 0.035, white)
+			end
+		end
+		k.chain(ring, 0.09, red, NEON, true)
+		local orb = k.piece("Orbit", V(0.9, 0.9, 0.9), CFrame.new(2.6, k.top + 1.2, 0), ball, PLASTIC, BALL, 0, true)
+		orb:SetAttribute("OrbitAngle", 0)
+		orb:SetAttribute("OrbitRadius", 2.6)
+		k.trail({ ball, rgb(255, 220, 90) }, 1.0, 0.5)
+		k.light(ball, 10)
+	end
+
+	-- Кресло химика: колба вместо спинки, пробирки по бокам, светящиеся пузыри
+	function styles.chem(k)
+		local glass, acid, pink, steel, white = rgb(200, 245, 255), rgb(90, 255, 120), rgb(255, 90, 210), rgb(95, 105, 130), rgb(245, 250, 255)
+		k.hover(white, acid, rgb(200, 255, 170))
+		k.egg(V(3.1, 1.3, 3.2), CFrame.new(0, k.top - 0.55, 0.1 + k.fz), white, PLASTIC, 0.05)
+		k.egg(V(2.5, 0.62, 2.7), CFrame.new(0, k.top - 0.18, k.fz), rgb(60, 190, 130))
+		local f = k.backFrame(8, 1.05)
+		k.egg(V(2.3, 2.6, 0.6), f * CFrame.new(0, 1.35, -0.15), rgb(60, 190, 130))
+		-- большая колба за спиной: кислота внутри видна сзади
+		k.egg(V(3.0, 2.9, 1.9), f * CFrame.new(0, 1.35, 0.75), acid, NEON)
+		local flask = k.egg(V(3.5, 3.4, 2.3), f * CFrame.new(0, 1.5, 0.75), glass, PLASTIC)
+		flask.Transparency = 0.55
+		k.tube(f * V(0, 2.9, 0.75), f * V(0, 4.3, 0.75), 0.55, glass).Transparency = 0.4
+		k.disc(f * V(0, 4.35, 0.75), 1.5, 0.22, white)
+		for i, b in ipairs({ { -0.5, 1.7, 0.5 }, { 0.55, 1.2, 0.42 }, { 0.1, 2.4, 0.36 }, { 0.25, 4.9, 0.6 }, { -0.35, 5.5, 0.45 } }) do
+			k.ball(f * V(b[1], b[2], i > 3 and 0.75 or 1.85), b[3], i % 2 == 0 and pink or rgb(215, 255, 190), NEON)
+		end
+		for _, s in ipairs({ -1, 1 }) do
+			-- пробирки в держателе — вместо подлокотников
+			k.chain({ V(s * 1.7, k.top + 0.45, 0.9), V(s * 1.7, k.top + 0.45, -1.0) }, 0.16, steel)
+			for j, z in ipairs({ -0.7, 0, 0.7 }) do
+				local color = ({ pink, rgb(90, 200, 255), rgb(255, 220, 80) })[j]
+				k.tube(V(s * 1.75, k.top - 0.1, z), V(s * 1.75, k.top + 0.75, z), 0.2, color, NEON)
+				k.ball(V(s * 1.75, k.top - 0.1, z), 0.4, color, NEON)
+				k.tube(V(s * 1.75, k.top + 0.75, z), V(s * 1.75, k.top + 1.1, z), 0.21, white)
+			end
+			k.chain({ f * V(s * 1.6, 0.2, 0.4), f * V(s * 1.95, 1.4, 0.4), f * V(s * 1.5, 2.9, 0.4) }, 0.13, steel)
+		end
+		for i = 0, 2 do
+			local a = math.rad(i * 120)
+			local orb = k.piece("Orbit", V(0.55, 0.55, 0.55), CFrame.new(math.cos(a) * 2.7, k.top + 1.3, math.sin(a) * 2.7),
+				({ acid, pink, rgb(90, 200, 255) })[i + 1], NEON, BALL, 0, true)
+			orb:SetAttribute("OrbitAngle", i * 120)
+			orb:SetAttribute("OrbitRadius", 2.7)
+		end
+		k.trail({ acid, pink }, 1.1, 0.7)
+		k.light(acid, 12)
+	end
+
+	-- Трон директора: книжные колонны, пурпурный бархат, выпускная шапочка сверху и золотые часы
+	function styles.throne(k)
+		local gold, bright, purple, deep = rgb(255, 196, 45), rgb(255, 232, 130), rgb(110, 50, 190), rgb(75, 30, 145)
+		k.wheels(gold, FOIL, gold, FOIL, bright)
+		k.softSeat(2.9, 0.36, purple, FABRIC)
+		k.chain({ V(-1.55, k.top - 0.5, -1.3), V(0, k.top - 0.66, -1.5), V(1.55, k.top - 0.5, -1.3), V(1.6, k.top - 0.5, 1.2), V(-1.6, k.top - 0.5, 1.2) }, 0.22, gold, FOIL, true)
+		local f = k.backFrame(6, 1.0)
+		for i = 1, 8 do
+			k.roll(f, ({ 2.5, 2.5, 2.5, 2.5, 2.5, 2.4, 2.1, 1.6 })[i], 0.35 + (i - 1) * 0.5, 0, 0.35, i % 2 == 0 and deep or purple, FABRIC)
+		end
+		k.chain({ f * V(-1.45, 0, 0), f * V(-1.5, 3.2, 0), f * V(-1.0, 4.1, 0), f * V(0, 4.5, 0), f * V(1.0, 4.1, 0), f * V(1.5, 3.2, 0), f * V(1.45, 0, 0) }, 0.2, gold, FOIL)
+		local covers = { rgb(230, 60, 60), rgb(60, 140, 240), rgb(255, 190, 50), rgb(70, 190, 110), rgb(240, 110, 190) }
+		for _, s in ipairs({ -1, 1 }) do
+			-- колонна из книг
+			for i = 1, 5 do
+				k.piece("Book", V(1.15, 0.52, 1.5), f * CFrame.new(s * 2.05, 0.1 + i * 0.56, 0.1) * CFrame.Angles(0, math.rad((i * 37) % 24 - 12), 0), covers[(i + (s == 1 and 2 or 0)) % 5 + 1])
+				k.piece("Pages", V(1.0, 0.34, 1.54), f * CFrame.new(s * 2.05, 0.1 + i * 0.56, 0.1) * CFrame.Angles(0, math.rad((i * 37) % 24 - 12), 0), WHITE)
+			end
+			k.ball(f * V(s * 2.05, 3.55, 0.1), 0.8, bright, NEON)
+			k.chain({ V(s * 1.75, k.top - 0.4, 0.8), V(s * 1.8, k.top + 0.85, 0.7), V(s * 1.8, k.top + 0.95, -0.9), V(s * 1.8, k.top + 0.4, -1.3) }, 0.18, gold, FOIL)
+			k.ball(V(s * 1.8, k.top + 0.95, -0.95), 0.5, rgb(120, 220, 255), NEON)
+		end
+		-- выпускная шапочка с кисточкой
+		local c = f * CFrame.new(0, 5.0, 0)
+		k.egg(V(1.8, 0.9, 1.6), c * CFrame.new(0, -0.1, 0), deep)
+		k.piece("CapTop", V(2.6, 0.16, 2.6), c * CFrame.new(0, 0.38, 0) * CFrame.Angles(0, math.rad(45), 0), purple)
+		k.ball(c * V(0, 0.52, 0), 0.32, gold, FOIL)
+		k.chain({ c * V(0, 0.5, 0), c * V(1.0, 0.46, 0.7), c * V(1.35, -0.4, 0.95) }, 0.07, bright, NEON)
+		k.ball(c * V(1.35, -0.6, 0.95), 0.34, bright, NEON)
+		-- часы на спине
+		local clock = f * CFrame.new(0, 2.5, 0.5)
+		k.egg(V(2.1, 2.1, 0.4), clock, gold, FOIL)
+		k.egg(V(1.7, 1.7, 0.5), clock * CFrame.new(0, 0, 0.03), WHITE)
+		k.tube(clock * V(0, 0, 0.32), clock * V(0, 0.6, 0.32), 0.07, rgb(40, 40, 60))
+		k.tube(clock * V(0, 0, 0.32), clock * V(0.42, -0.1, 0.32), 0.07, rgb(230, 50, 60))
+		local sparkles = Instance.new("Sparkles")
+		sparkles.SparkleColor = bright
+		sparkles.Parent = k.model:FindFirstChildWhichIsA("BasePart")
+		k.trail({ purple, gold, purple }, 0.9, 0.8)
+		k.light(rgb(190, 130, 255), 14)
+	end
+
+	-- «Автобус-ракета» за Robux: жёлтый школьный автобус с двигателями, крыльями и мигалками
+	function styles.bus(k)
+		local yellow, dark, glass, red, star = rgb(255, 200, 30), rgb(40, 40, 55), rgb(120, 225, 255), rgb(255, 60, 70), rgb(255, 245, 160)
+		k.hover(yellow, rgb(255, 120, 40), rgb(255, 230, 90))
+		-- кузов: нос, борта и решётка с улыбкой
+		k.egg(V(3.5, 1.7, 4.2), CFrame.new(0, k.top - 0.55, -0.2), yellow, PLASTIC, 0.05)
+		k.egg(V(2.7, 0.6, 2.8), CFrame.new(0, k.top - 0.12, k.fz), dark)
+		k.egg(V(2.9, 1.5, 1.5), CFrame.new(0, k.top - 0.35, -2.1), yellow, PLASTIC, 0.05)
+		k.chain({ V(-0.75, k.top - 0.3, -2.75), V(-0.4, k.top - 0.62, -2.85), V(0.4, k.top - 0.62, -2.85), V(0.75, k.top - 0.3, -2.75) }, 0.1, dark)
+		k.chain({ V(-1.75, k.top - 0.85, -1.6), V(-1.85, k.top - 0.85, 1.6), V(1.85, k.top - 0.85, 1.6), V(1.75, k.top - 0.85, -1.6) }, 0.13, dark)
+		local f = k.backFrame(7, 1.15)
+		-- спинка — задняя стенка автобуса с окнами
+		k.egg(V(3.3, 4.6, 1.2), f * CFrame.new(0, 1.9, 0.15), yellow, PLASTIC, 0.05)
+		k.egg(V(2.4, 3.2, 0.7), f * CFrame.new(0, 1.7, -0.3), dark)
+		k.egg(V(1.5, 0.7, 0.5), f * CFrame.new(0, 3.1, -0.5), red)
+		for _, s in ipairs({ -1, 1 }) do
+			k.ball(V(s * 0.95, k.top - 0.05, -2.65), 0.62, star, NEON)
+			k.piece("Window", V(1.0, 1.0, 0.2), f * CFrame.new(s * 0.68, 2.75, 0.68), glass, NEON)
+			k.chain({ f * V(s * 1.55, 0.6, 0.35), f * V(s * 1.7, 2.0, 0.35), f * V(s * 1.45, 3.7, 0.35) }, 0.1, dark)
+			-- мигалки
+			k.ball(f * V(s * 1.05, 4.25, 0.15), 0.7, red, NEON)
+			-- знак «стоп» сбоку
+			k.tube(f * V(s * 1.6, 1.5, 0.2), f * V(s * 2.3, 1.7, 0.2), 0.08, dark)
+			-- двигатели и крылья
+			k.engine(V(s * 1.95, k.top + 0.05, 1.15), 0.52, red, star)
+			for i = 0, 2 do
+				local root = V(s * 2.3, k.top + 0.1 + i * 0.1, 0.9 + i * 0.25)
+				local tip = V(s * (4.4 - i * 0.65), k.top + 0.7 + i * 0.75, 2.6 + i * 0.35)
+				k.tube(root, tip, 0.2 - i * 0.035, ({ red, rgb(255, 140, 40), star })[i + 1], NEON)
+				k.ball(tip, 0.42 - i * 0.06, ({ red, rgb(255, 140, 40), star })[i + 1], NEON)
+			end
+			k.chain({ V(s * 1.7, k.top + 0.75, 0.4), V(s * 1.7, k.top + 0.75, -0.9) }, 0.2, dark)
+		end
+		k.engine(f * V(0, 1.1, 1.0), 0.62, dark, rgb(255, 120, 40))
+		k.star(f * CFrame.new(0, 4.75, 0.1), 0.62, star, WHITE)
+		for i = 0, 4 do
+			local a = math.rad(i * 72)
+			local orb = k.piece("Orbit", V(0.42, 0.42, 0.42), CFrame.new(math.cos(a) * 3.0, k.top + 1.1, math.sin(a) * 3.0),
+				({ star, red, glass, rgb(120, 255, 140), rgb(255, 120, 220) })[i + 1], NEON, BALL, 0, true)
+			orb:SetAttribute("OrbitAngle", i * 72)
+			orb:SetAttribute("OrbitRadius", 3.0)
+		end
+		local sparkles = Instance.new("Sparkles")
+		sparkles.SparkleColor = star
+		sparkles.Parent = k.model:FindFirstChildWhichIsA("BasePart")
+		k.trail({ red, rgb(255, 140, 40), star, rgb(255, 140, 40), red }, 0.8, 1.2)
+		k.light(rgb(255, 190, 60), 16)
+	end
+end
+
+----------------------------------------------------------------
+-- ТРАССА. kit — инструменты ChairObbyServer: slab, hazard, newPart, старые ловушки и остальное.
+-- Этап строится вдоль оси X от «курсора» (kit.at / kit.move), сервер потом сам ставит его на место.
+-- Как двигается каждый вид (Kind), написано в ChairObbyClient, в разделе ТРАССА.
+----------------------------------------------------------------
+function School.Build(kit)
+	local W, COLORS, VERTICAL, make = kit.W, kit.COLORS, kit.VERTICAL, kit.make
+	local newPart, hazard, sign, slab, rgbPart = kit.newPart, kit.hazard, kit.sign, kit.slab, kit.rgbPart
+	local movers, decor = kit.folders()
+	local at, move = kit.at, kit.move
+	local LEFT, RIGHT = kit.LEFT, kit.RIGHT
+	-- в Школе всё своего цвета: парты светлее, лужи — краска
+	COLORS.desk = rgb(225, 165, 95)
+	COLORS.coffee = rgb(70, 110, 235)
+
+	local function kind(part, name, attributes)
+		part:SetAttribute("Kind", name)
+		for k, v in pairs(attributes or {}) do
+			part:SetAttribute(k, v)
+		end
+		return part
+	end
+	-- украшение без столкновений
+	local function deco(name, size, cf, color, material, shape, parent)
+		return newPart({ Name = name, Size = size, CFrame = cf, Color = color, Material = material or PLASTIC, Shape = shape, CanCollide = false }, parent or decor)
+	end
+	-- невидимая стена: чтобы препятствие нельзя было облететь
+	local function invisible(name, size, cf, parent)
+		return newPart({ Name = name, Size = size, CFrame = cf, Transparency = 1, CanQuery = false }, parent)
+	end
+	local add: any = {}
+
+	-- ПРИМЕРЫ: на стене пример, на дверях ответы. Открывается только дверь с правильным ответом
+	function add.quiz(rows, op)
+		local startX, cy = at()
+		slab(rows * 26 + 8)
+		local colors = { rgb(255, 95, 120), rgb(70, 150, 255), rgb(255, 180, 40) }
+		for r = 1, rows do
+			local px = startX + r * 26 - 8
+			local a, b = math.random(3, 9), math.random(3, 9)
+			local answer = op == "×" and a * b or a + b
+			local good = math.random(-1, 1)
+			local shifts = math.random(2) == 1 and { 1, -1 } or { -2, 2 }
+			for _, wall in ipairs({ { -W / 2, -21 }, { -11, -5 }, { 5, 11 }, { 21, W / 2 } }) do
+				newPart({ Name = "DoorWall", Size = V(1.6, 9, wall[2] - wall[1]), CFrame = CFrame.new(px, cy + 4.5, (wall[1] + wall[2]) / 2), Color = rgb(250, 240, 215) })
+			end
+			newPart({ Name = "DoorWall", Size = V(1.6, 17, W), CFrame = CFrame.new(px, cy + 17.5, 0), Color = rgb(250, 240, 215) })
+			-- школьная доска с примером
+			local board = deco("Blackboard", V(0.5, 8, 26), CFrame.new(px - 1.1, cy + 15.2, 0), rgb(30, 95, 65))
+			deco("BoardFrame", V(0.4, 9, 27), CFrame.new(px - 0.95, cy + 15.2, 0), rgb(170, 105, 55), WOOD)
+			sign(board, Enum.NormalId.Left, string.format("%d %s %d = ?", a, op, b), rgb(255, 250, 220))
+			local wrong = 0
+			for k = -1, 1 do
+				local value = answer
+				if k ~= good then
+					wrong += 1
+					value = answer + shifts[wrong] * (op == "×" and a or 1)
+				end
+				local color = colors[(r + k) % 3 + 1]
+				local door = kind(newPart({ Name = "Door", Size = V(0.9, 9, 10), CFrame = CFrame.new(px, cy + 4.5, k * 16), Color = color }, movers), "Door", { Real = k == good })
+				local panel = deco("DoorPanel", V(1.1, 7.4, 8.4), CFrame.new(px, cy + 4.6, k * 16), color:Lerp(rgb(40, 40, 70), 0.35), nil, nil, door)
+				sign(panel, Enum.NormalId.Left, tostring(value), WHITE)
+			end
+		end
+	end
+
+	-- ШКАФЧИКИ: ящик вылетает сбоку и уезжает обратно. style = "glove" — боксёрская перчатка.
+	-- Каждый третий ряд выезжает сразу с двух сторон, проезд остаётся посередине
+	function add.lockers(rows, step, period, style)
+		local startX, cy = at()
+		slab(rows * step + 10)
+		local colors = { rgb(240, 80, 80), rgb(70, 140, 240), rgb(255, 185, 40), rgb(90, 195, 110) }
+		for r = 1, rows do
+			local px = startX + r * step - 3
+			local both = r % 3 == 0
+			for _, side in ipairs(both and { -1, 1 } or { r % 2 == 0 and 1 or -1 }) do
+				local reach = both and 18.5 or 29
+				local size = V(8, 8, reach + 1)
+				local base = CFrame.new(px, cy + 4.1, side * (W / 2 + size.Z / 2 + 0.6))
+				local color = style == "glove" and rgb(230, 45, 55) or colors[r % #colors + 1]
+				local box = kind(hazard({ Name = "Piston", Size = size, CFrame = base, Color = style == "glove" and rgb(70, 75, 95) or color, Material = PLASTIC }), "Piston",
+					{ Dist = reach, Forward = -side, Period = period, Phase = r * 0.37 % 1 })
+				local front = base * CFrame.new(0, 0, -side * size.Z / 2)
+				if style == "glove" then
+					box.Size = V(3, 3, size.Z)
+					deco("Glove", V(9, 8, 8), front * CFrame.new(0, 0, side * 2.6), color, nil, BALL, box)
+					deco("GloveCuff", V(6, 6, 3), front * CFrame.new(0, 0, side * 6.4), WHITE, nil, nil, box)
+					deco("GloveThumb", V(4, 4, 4), front * CFrame.new(-3.4, 2.2, side * 2.4), color, nil, BALL, box)
+					kind(hazard({ Name = "PistonGlove", Shape = BALL, Size = V(8, 8, 8), CFrame = front * CFrame.new(0, 0, side * 2.6), Transparency = 1 }), "Piston",
+						{ Dist = reach, Forward = -side, Period = period, Phase = r * 0.37 % 1 })
+				else
+					deco("LockerDoor", V(7, 7.2, 0.4), front, color:Lerp(WHITE, 0.3), METAL, nil, box)
+					for y = 1, 2.6, 0.8 do
+						deco("LockerVent", V(4, 0.3, 0.6), front * CFrame.new(0, y, 0), rgb(45, 50, 70), nil, nil, box)
+					end
+					deco("LockerHandle", V(0.7, 1.8, 1), front * CFrame.new(2.4, -0.8, 0), rgb(255, 225, 90), NEON, nil, box)
+				end
+			end
+			-- красная полоса на полу: здесь ударит
+			deco("Warning", V(8, 0.06, both and W or 30), CFrame.new(px, cy + 0.05, both and 0 or (r % 2 == 0 and 1 or -1) * (W / 2 - 15)), rgb(255, 120, 110))
+		end
+	end
+
+	-- МЯЧИ скачут навстречу по четырём дорожкам: можно проехать под мячом, пока он наверху
+	function add.balls(len, period, height, color)
+		local startX, cy = at()
+		slab(len)
+		local travel = len - 6
+		for lane = 0, 3 do
+			for n = 0, 2 do
+				local ball = kind(hazard({ Name = "Ball", Shape = BALL, Size = V(8, 8, 8), CFrame = CFrame.new(startX + len - 3, cy + 4.1, (lane - 1.5) * 12),
+					Color = color or rgb(245, 125, 35), Material = PLASTIC }), "Bounce",
+					{ Dist = travel, Amplitude = height, Rise = math.max(2, math.floor(travel / 26 + 0.5)), Period = period, Phase = n / 3 + lane * 2 % 4 * 0.09 })
+				for _, turn in ipairs({ 0, 90 }) do
+					deco("BallLine", V(0.5, 8.15, 8.15), ball.CFrame * CFrame.Angles(0, math.rad(turn), 0), rgb(70, 35, 20), nil, CYLINDER, ball)
+				end
+			end
+		end
+	end
+
+	-- СОВА-УЧИТЕЛЬ: пока глаза зелёные — едешь, красные — замри, иначе поймает.
+	-- blocks — сколько стеллажей расставить, чтобы нельзя было пролететь по прямой
+	function add.watch(len, period, blocks)
+		local startX, cy = at()
+		slab(len)
+		local timing = { Period = period, OnFraction = 0.46, Hold = 0.2 } -- зелёный, жёлтый, остальное красный
+		kind(invisible("WatchZone", V(len - 16, 40, W + 20), CFrame.new(startX + len / 2 + 4, cy + 20, 0), movers), "Watcher", timing).CanCollide = false
+		-- сова сидит над дорогой в конце этапа и смотрит на игрока
+		local owl = CFrame.new(startX + len - 8, cy + 24, 0)
+		deco("OwlBody", V(9, 17, 15), owl, rgb(150, 95, 60), nil, nil)
+		deco("OwlBelly", V(1, 9, 9), owl * CFrame.new(-4.6, -3, 0), rgb(240, 215, 170))
+		deco("OwlBeak", V(2, 2.4, 2), owl * CFrame.new(-5.2, 2.2, 0), rgb(255, 180, 40))
+		deco("OwlHat", V(14, 0.9, 14), owl * CFrame.new(0, 9.6, 0) * CFrame.Angles(0, math.rad(45), 0), rgb(35, 40, 75))
+		for _, s in ipairs({ -1, 1 }) do
+			deco("OwlEar", V(5, 4, 3), owl * CFrame.new(-1, 8.4, s * 5.4), rgb(120, 72, 44))
+			deco("OwlWing", V(7, 11, 2.4), owl * CFrame.new(0, -1.5, s * 8), rgb(120, 72, 44))
+			deco("OwlEyeRing", V(1.2, 6.8, 6.8), owl * CFrame.new(-4.5, 4.4, s * 3.7), WHITE, nil, CYLINDER)
+			kind(newPart({ Name = "WatchEye", Shape = CYLINDER, Size = V(1.8, 4.8, 4.8), CFrame = owl * CFrame.new(-4.7, 4.4, s * 3.7), Color = rgb(80, 230, 110), Material = NEON,
+				CanCollide = false }, movers), "Watcher", timing)
+			deco("OwlPupil", V(2.2, 1.8, 1.8), owl * CFrame.new(-4.9, 4.4, s * 3.5), rgb(25, 25, 40), nil, CYLINDER)
+			deco("OwlPost", V(3, 34, 3), CFrame.new(startX + len - 8, cy + 15, s * (W / 2 + 3)), rgb(120, 72, 44))
+		end
+		deco("OwlBeam", V(4, 3, W + 9), CFrame.new(startX + len - 8, cy + 14.4, 0), rgb(120, 72, 44))
+		-- фонари по краям дороги светят тем же цветом
+		for x = startX + 14, startX + len - 20, 22 do
+			for _, s in ipairs({ -1, 1 }) do
+				deco("LampPost", V(0.9, 8, 0.9), CFrame.new(x, cy + 4, s * (W / 2 + 1)), rgb(60, 65, 95))
+				kind(newPart({ Name = "WatchLamp", Shape = BALL, Size = V(3.4, 3.4, 3.4), CFrame = CFrame.new(x, cy + 9, s * (W / 2 + 1)), Color = rgb(80, 230, 110), Material = NEON,
+					CanCollide = false }, movers), "Watcher", timing)
+			end
+		end
+		for b = 1, blocks do
+			local x = startX + 18 + (len - 40) * (b - 0.5) / blocks
+			local z = (b % 2 == 0 and 1 or -1) * 9
+			local shelf = CFrame.new(x, cy + 5, z)
+			newPart({ Name = "Bookcase", Size = V(4, 10, W - 18), CFrame = shelf, Color = rgb(185, 120, 65), Material = WOOD })
+			for row = 0, 2 do
+				for i = -3, 3 do
+					if (row + i + b) % 4 ~= 0 then
+						deco("ShelfBook", V(4.4, 2.2, 2.6), shelf * CFrame.new(0, -3.2 + row * 3.1, i * 3.8), kit.PASTEL[(row * 2 + i + b + 8) % 5 + 1])
+					end
+				end
+			end
+		end
+	end
+
+	-- ТАНЦПОЛ: загорается один цвет, через пару секунд все остальные плитки проваливаются
+	function add.disco(rows, period)
+		slab(12)
+		local step, size = 12, 11.4
+		local x0, cy = at()
+		for row = 1, rows do
+			for c = 0, 3 do
+				local index = (c + row * 2 + math.floor(row / 2)) % 4 + 1
+				local cf = CFrame.new(x0 + (row - 0.5) * step, cy - 0.8, (c - 1.5) * step)
+				local tile = kind(newPart({ Name = "Disco", Size = V(size, 1.6, size), CFrame = cf, Color = DISCO[index] }, movers), "Disco", { Zone = index, Period = period, OnFraction = 0.57 })
+				deco("DiscoFrame", V(size + 0.3, 0.7, size + 0.3), cf * CFrame.new(0, -0.6, 0), rgb(45, 35, 90), nil, nil, tile)
+			end
+		end
+		move(rows * step)
+		slab(12)
+	end
+
+	-- ПУЗЫРИ поднимаются из-под пола: запрыгнул и поехал наверх
+	function add.bubbles(climbs, rise, color)
+		slab(14)
+		for n = 1, climbs do
+			local x, cy = at()
+			for _, side in ipairs({ -1, 1 }) do
+				for turn = 0, 1 do
+					local cf = CFrame.new(x + 12, cy - 13, side * 12)
+					local disc = kind(newPart({ Name = "Bubble", Shape = CYLINDER, Size = V(1.4, 18, 18), CFrame = cf * VERTICAL, Color = color, Material = PLASTIC, Transparency = 0.1 }, movers),
+						"Bubble", { Rise = rise + 16, Period = 6.4, OnFraction = 0.84, Phase = turn / 2 + (side == 1 and 0.25 or 0) + n * 0.1 })
+					deco("BubbleBall", V(15, 15, 15), cf * CFrame.new(0, -4.5, 0), color:Lerp(WHITE, 0.5), GLASS, BALL, disc).Transparency = 0.6
+					deco("BubbleShine", V(2.4, 2.4, 2.4), cf * CFrame.new(-5.4, -1.4, -3), WHITE, NEON, BALL, disc)
+				end
+				deco("BubblePot", V(3, 21, 21), CFrame.new(x + 12, cy - 18, side * 12) * VERTICAL, rgb(95, 105, 130), nil, CYLINDER)
+				deco("BubbleSoup", V(3.1, 18, 18), CFrame.new(x + 12, cy - 17.8, side * 12) * VERTICAL, color, NEON, CYLINDER)
+			end
+			make.coin(x + 12, cy + rise * 0.5, -12)
+			make.coin(x + 12, cy + rise * 0.5, 12)
+			move(24, rise)
+			slab(22)
+		end
+	end
+
+	-- СТРАНИЦЫ книги: немного лежат ровно, потом переворачиваются
+	function add.pages(count, period, long)
+		for k = 1, count do
+			move(4)
+			local x, cy = at()
+			local cf = CFrame.new(x + long / 2, cy - 0.5, 0)
+			local page = kind(newPart({ Name = "Page", Size = V(long, 1, 30), CFrame = cf, Color = rgb(255, 252, 238) }, movers), "Flip", { Period = period, OnFraction = 0.66, Phase = k * 0.41 % 1 })
+			for _, y in ipairs({ -0.5, 0.5 }) do
+				deco("PageEdge", V(1.2, 0.12, 30), cf * CFrame.new(-long / 2 + 1.4, y, 0), rgb(235, 80, 80), nil, nil, page)
+				for line = 1, 3 do
+					deco("PageLine", V(0.6, 0.12, 22 - line * 3), cf * CFrame.new(-long / 2 + 1.6 + line * (long - 3) / 3.4, y, -line * 1.5), rgb(90, 150, 235), nil, nil, page)
+				end
+			end
+			move(long)
+		end
+		move(4)
+	end
+
+	-- ШКОЛЬНЫЙ АВТОБУС везёт через пропасть, по дороге знаки: объезжай и перепрыгивай.
+	-- list — знаки по порядку: "L" закрыта левая половина, "R" правая, "J" низкий барьер
+	function add.bus(list, speed)
+		slab(16)
+		local x, cy = at()
+		local long, wide, step = 30, 20, 34
+		local path = #list * step + 46
+		local cf = CFrame.new(x + 1 + long / 2, cy - 1, 0)
+		local bus = kind(newPart({ Name = "BusRoof", Size = V(long, 2, wide), CFrame = cf, Color = rgb(255, 200, 35) }, movers), "Ride", { Speed = speed, Dist = path - long - 2 })
+		deco("BusBody", V(long - 1, 9, wide - 1), cf * CFrame.new(0, -5.4, 0), rgb(255, 185, 25), nil, nil, bus)
+		deco("BusBelt", V(long - 0.6, 0.9, wide - 0.6), cf * CFrame.new(0, -7, 0), rgb(40, 40, 55), nil, nil, bus)
+		deco("BusFront", V(0.6, 4, wide - 4), cf * CFrame.new(long / 2 - 0.3, -3.6, 0), rgb(130, 220, 255), NEON, nil, bus)
+		for _, s in ipairs({ -1, 1 }) do
+			for w = -1, 1 do
+				deco("BusWindow", V(6, 3, 0.6), cf * CFrame.new(w * 8.6, -3.6, s * (wide / 2 - 0.4)), rgb(130, 220, 255), NEON, nil, bus)
+			end
+			for _, wx in ipairs({ -9, 9 }) do
+				deco("BusWheel", V(2, 6, 6), cf * CFrame.new(wx, -10, s * (wide / 2 - 0.6)) * CFrame.Angles(0, math.rad(90), 0), rgb(40, 40, 50), nil, CYLINDER, bus)
+			end
+			deco("BusLight", V(0.8, 2, 2), cf * CFrame.new(long / 2, -7.6, s * 6), rgb(255, 250, 200), NEON, BALL, bus)
+			deco("BusRail", V(long, 0.5, 0.6), cf * CFrame.new(0, 1.1, s * (wide / 2 - 0.3)), rgb(230, 60, 60), nil, nil, bus)
+		end
+		-- дорога далеко внизу, чтобы было видно, куда едем
+		deco("Road", V(path, 1, wide + 8), CFrame.new(x + path / 2, cy - 15.5, 0), rgb(75, 80, 100))
+		for d = 6, path - 6, 14 do
+			deco("RoadLine", V(6, 0.1, 1), CFrame.new(x + d, cy - 14.95, 0), WHITE)
+		end
+		for i, what in ipairs(list) do
+			local px = x + long + 8 + i * step - 14
+			if what == "J" then
+				hazard({ Name = "RoadBar", Size = V(1.6, 2.6, wide + 4), CFrame = CFrame.new(px, cy + 1.3, 0), Color = COLORS.danger, Material = PLASTIC })
+				for z = -9, 9, 6 do
+					deco("RoadBarStripe", V(1.8, 2.7, 2.4), CFrame.new(px, cy + 1.3, z), WHITE)
+				end
+				make.coin(px, cy + 7.5, 0)
+			else
+				local side = what == "L" and -1 or 1
+				local plate = hazard({ Name = "RoadSign", Size = V(1.4, 10, wide / 2 + 3), CFrame = CFrame.new(px, cy + 5.4, side * (wide / 4 + 2)), Color = COLORS.danger, Material = PLASTIC })
+				local text = deco("RoadSignText", V(0.3, 5, 9), plate.CFrame * CFrame.new(-0.8, 1, 0), WHITE)
+				sign(text, Enum.NormalId.Left, "STOP", rgb(230, 40, 50))
+				make.coin(px, cy + 2.8, -side * 6)
+			end
+			for _, s in ipairs({ -1, 1 }) do
+				deco("RoadPost", V(1, 26, 1), CFrame.new(px, cy - 3, s * (wide / 2 + 3)), rgb(95, 100, 125))
+			end
+		end
+		move(path)
+		slab(20)
+	end
+
+	-- СТЕНА ИЗ КНИГ: пробить её может только рывок кресла с тараном. gap — сколько дороги между стенами
+	local wallCount = 0
+	function add.smash(count, gap)
+		for _ = 1, count do
+			local startX, cy = at()
+			slab(gap)
+			wallCount += 1
+			local px, high = startX + gap - 6, 24
+			local wall = kind(newPart({ Name = "RamWall", Size = V(3, high, W), CFrame = CFrame.new(px, cy + high / 2, 0), Color = rgb(150, 100, 60), Transparency = 1 }, movers), "Ram", { Zone = wallCount })
+			local covers = { rgb(230, 65, 65), rgb(65, 135, 235), rgb(255, 190, 50), rgb(70, 185, 110), rgb(200, 100, 220) }
+			for row = 0, 3 do
+				for i = 0, 5 do
+					local shift = row % 2 == 0 and 0 or 0.5
+					local wide = W / 6
+					local z = (i + 0.5 + shift - 3) * wide
+					if row % 2 == 1 and i == 5 then
+						z = -W / 2 + wide / 4
+					end
+					local w = row % 2 == 1 and (i == 5) and wide / 2 or wide
+					if row % 2 == 1 and i == 4 then
+						z, w = (4.5 + 0.5 - 3) * wide + wide / 4, wide * 1.5
+					end
+					local cf = CFrame.new(px, cy + (row + 0.5) * high / 4, z)
+					deco("WallBook", V(4.2, high / 4 - 0.3, w - 0.3), cf, covers[(row * 2 + i) % #covers + 1], nil, nil, wall)
+				end
+			end
+			for _, mark in ipairs({ { 5, 1.2, 9 }, { -5, 1.2, 9 } }) do -- трещина: сюда бить
+				deco("WallCrack", V(0.3, mark[2], mark[3]), CFrame.new(px - 2.3, cy + 6, 0) * CFrame.Angles(math.rad(mark[1] * 9), 0, 0), rgb(255, 245, 150), NEON, nil, wall)
+			end
+			kind(invisible("RamBlock", V(3, 120, W + 60), CFrame.new(px, cy + 30, 0), movers), "Ram", { Zone = wallCount })
+			make.chevron(CFrame.new(px - 12, cy + 0.06, 0), 8, rgb(255, 235, 90))
+			make.chevron(CFrame.new(px - 18, cy + 0.06, 0), 8, rgb(255, 235, 90))
+		end
+	end
+
+	-- ПОЛЁТ НА САМОЛЁТИКЕ: очень широкая пропасть, перелететь можно только планируя (держать прыжок).
+	-- dist — ширина, drop — на сколько ниже другой берег
+	function add.glide(count, dist, drop)
+		slab(20)
+		for n = 1, count do
+			local x, cy = at()
+			make.chevron(CFrame.new(x - 8, cy + 0.06, 0), 8, rgb(110, 200, 255))
+			for i = 1, 3 do
+				local t = i / 4
+				local rx, ry = x + dist * t, cy - drop * t + 13 * (1 - t) + 3
+				-- кольцо из звёздочек показывает путь
+				for s = 0, 7 do
+					local a = math.rad(s * 45)
+					deco("Ring", V(1.1, 1.1, 1.1), CFrame.new(rx, ry + math.sin(a) * 7, math.cos(a) * 7), s % 2 == 0 and rgb(255, 230, 90) or WHITE, NEON, BALL)
+				end
+				make.coin(rx, ry, 0)
+			end
+			move(dist, -drop)
+			local landing = slab(n == count and 26 or 30, { name = "Desk", color = COLORS.desk, material = WOOD })
+			kit.deskLegs(landing)
+		end
+	end
+
+	-- СТЕНЫ ИЗ МАТОВ: такие высокие, что нужен тройной прыжок
+	function add.mats(count, height, gap)
+		for n = 1, count do
+			local startX, cy = at()
+			slab(gap)
+			local px = startX + gap - 9
+			local mat = n % 2 == 0 and rgb(60, 130, 235) or rgb(235, 70, 70)
+			newPart({ Name = "Mats", Size = V(9, height, W), CFrame = CFrame.new(px, cy + height / 2, 0), Color = mat })
+			for y = 1, 3 do
+				deco("MatSeam", V(9.3, 0.5, W + 0.3), CFrame.new(px, cy + height * y / 4, 0), WHITE)
+			end
+			for _, s in ipairs({ -1, 1 }) do
+				invisible("MatBlock", V(9, height + 60, 34), CFrame.new(px, cy + height / 2, s * (W / 2 + 17)), movers)
+				-- и под дорогой тоже: на планирующем кресле можно было бы проскочить снизу
+				if s == 1 then
+					invisible("MatBlock", V(9, 30, W), CFrame.new(px, cy - 17, 0), movers)
+				end
+				deco("MatStrap", V(9.4, height + 0.2, 1.2), CFrame.new(px, cy + height / 2, s * W / 4), rgb(255, 225, 90))
+			end
+			make.coin(px, cy + height + 3, (n % 3 - 1) * 12)
+			make.coin(px - 7, cy + height * 0.6, (n % 3 - 1) * 12)
+		end
+		slab(12)
+	end
+
+	-- ЛАЗЕРНЫЕ СТЕНЫ одна за другой: нужно столько же зарядов щита, заряжает только первый круг
+	function add.shields(count, spacing)
+		local startX, cy = at()
+		slab(30)
+		deco("ChargerRing", V(0.5, 15, 15), CFrame.new(startX + 11, cy + 0.2, 0) * VERTICAL, WHITE, nil, CYLINDER)
+		kind(newPart({ Name = "Charger", Shape = CYLINDER, Size = V(0.6, 13, 13), CFrame = CFrame.new(startX + 11, cy + 0.3, 0) * VERTICAL, Color = rgb(70, 150, 255), Material = NEON,
+			CanCollide = false }, movers), "Charger")
+		local wide, deep = W + 56, 32
+		local colors = { rgb(255, 60, 170), rgb(160, 80, 255), rgb(60, 180, 255) }
+		for n = 1, count do
+			local wallX = startX + 25 + (n - 1) * spacing
+			local color = colors[(n - 1) % 3 + 1]
+			hazard({ Name = "Curtain", Size = V(0.6, 44 + deep, wide), CFrame = CFrame.new(wallX, cy + (44 - deep) / 2, 0), Color = color, Material = NEON, Transparency = 0.45 })
+			for y = -deep + 2, 42, 5 do
+				deco("CurtainBeam", V(0.8, 0.5, wide), CFrame.new(wallX, cy + y, 0), color:Lerp(WHITE, 0.6), NEON)
+			end
+			for _, s in ipairs({ -1, 1 }) do
+				deco("CurtainPost", V(2.4, 46 + deep, 2.4), CFrame.new(wallX, cy + (46 - deep) / 2, s * (wide / 2 + 1)), rgb(35, 35, 55))
+				invisible("CurtainBlock", V(2, 46 + deep, 44), CFrame.new(wallX, cy + (46 - deep) / 2, s * (wide / 2 + 22)), movers) -- вокруг не облететь
+			end
+			-- между стенами ещё и прыгать
+			if n < count then
+				move(11)
+				slab(16)
+				move(11)
+				slab(spacing - 38)
+			else
+				slab(12)
+			end
+		end
+	end
+
+	-- ФОНТАН: струи поднимают вверх, как вентиляторы, только цвета другие. Берём готовую ловушку make.vents
+
+	------------------------------------------------------------
+	-- ЭТАПЫ: { что стоит на этапе, поворот после него }, как в Мире 1
+	------------------------------------------------------------
+	local hint = make.hint
+	local function acid() -- в лаборатории вместо краски — зелёная кислота
+		COLORS.coffee = rgb(90, 225, 80)
+	end
+	local STAGES = {
+		-- ЗОНА 1 · КОРИДОР (золотой трон или сильнее)
+		{ function() kit.straight(18); kit.gaps(2, 13, 20) end, RIGHT },                                         -- 1  парты
+		{ function() hint("LOCKERS BITE!"); add.lockers(6, 15, 3.1) end },                                       -- 2  шкафчики
+		{ function() hint("SOLVE IT!"); add.quiz(2, "+") end, LEFT },                                            -- 3  примеры на сложение
+		{ function() hint("HOP ON THE BUS!"); add.bus({ "J", "L", "R" }, 27) end, LEFT },                        -- 4  школьный автобус
+		{ function() kit.puddles(74, 5); kit.hurdles(28, 1) end, RIGHT },                                        -- 5  лужи краски
+		{ function() make.slide(150, 42, 30, 5) end, RIGHT },                                                    -- 6  перила
+		{ function() hint("RED EYES: FREEZE!"); add.watch(150, 4.2, 3) end },                                    -- 7  сова смотрит
+		{ function() kit.conveyor(4, 14) end, LEFT },                                                            -- 8  лента с портфелями
+		{ function() make.cannon(62, 10); make.cannon(56, 14) end },                                             -- 9  бумажные пушки
+		{ function() kit.spinner(36, 105, 0, true); add.lockers(3, 17, 2.8) end },                               -- 10 турникеты и шкафчики
+		-- ЗОНА 2 · КЛАСС (школьная парта: рывок пробивает стены)
+		{ function() hint("DASH TO SMASH!"); add.smash(2, 52) end, LEFT },                                       -- 11 книжные стены
+		{ function() add.pages(7, 3.4, 13) end },                                                                -- 12 страницы
+		{ function() hint("SOLVE IT!"); add.quiz(3, "×") end, RIGHT },                                           -- 13 таблица умножения
+		{ function() kit.pendulums(54, 3, 3) end, RIGHT },                                                       -- 14 глобусы
+		{ function() hint("RUN AND SMASH!"); make.chase(25, 1, function()
+			kit.hurdles(40, 2); add.smash(1, 44); kit.gaps(1, 16, 18); add.smash(1, 60)
+		end) end, LEFT },                                                                                        -- 15 погоня сквозь стены
+		{ function() make.keys(8, 0.5, true) end },                                                              -- 16 плитки проваливаются
+		{ function() kit.zigzag(5, 17, 9, 13) end, LEFT },                                                       -- 17 линейки
+		{ function() hint("RED EYES: FREEZE!"); add.watch(176, 3.8, 4) end, RIGHT },                             -- 18 контрольная
+		{ function() make.wideGaps(2, 42, 22); add.smash(1, 40) end, RIGHT },                                    -- 19 прыжок и таран
+		{ function() kit.crushers(52, 3, 2.6); add.smash(1, 46) end },                                           -- 20 прессы и стена
+		-- ЗОНА 3 · ЛАБОРАТОРИЯ (бумажный самолётик: планировать)
+		{ function() acid(); hint("HOLD JUMP TO GLIDE!"); add.glide(2, 70, 2) end, RIGHT },                      -- 21 первый полёт
+		{ function() hint("RIDE A BUBBLE!"); add.bubbles(2, 20, rgb(110, 255, 150)) end },                       -- 22 пузыри
+		{ function() kit.lasers(66, 4, 2.5) end, LEFT },                                                         -- 23 лазеры
+		{ function() make.spiral(2.2, -1) end },                                                                 -- 24 вокруг колбы
+		{ function() add.glide(1, 152, 46) end, LEFT },                                                          -- 25 спуск с высоты
+		{ function() hint("CLIMB UP!"); make.flood(7, 9, 7, 15, 4.8) end, RIGHT },                               -- 26 кислота поднимается
+		{ function() hint("REMEMBER THE CODE!"); make.memory(7) end },                                           -- 27 таблица элементов
+		{ function() make.vents(5, 21, 4); add.glide(1, 66, 0) end, LEFT },                                      -- 28 пар и полёт
+		{ function() kit.blinkers(9, 3, 1.95) end, RIGHT },                                                      -- 29 чашки Петри
+		{ function() kit.pendulums(40, 2, 2.7); add.glide(1, 72, 4); kit.lasers(40, 2, 2.4) end },               -- 30 опыт удался
+		-- ЗОНА 4 · СПОРТЗАЛ (баскетбольное кресло: тройной прыжок)
+		{ function() hint("TRIPLE JUMP!"); add.mats(2, 26, 40) end, LEFT },                                      -- 31 стены из матов
+		{ function() hint("WATCH THE BALLS!"); add.balls(96, 5.2, 13) end },                                     -- 32 мячи
+		{ function() kit.bouncers(3, 17) end, RIGHT },                                                           -- 33 батуты
+		{ function() add.lockers(5, 16, 2.6, "glove") end },                                                     -- 34 боксёрские перчатки
+		{ function() make.stunt(84); make.cannon(66, 20) end, LEFT },                                            -- 35 разбег и полёт
+		{ function() kit.ferry(5, 11, 4) end, LEFT },                                                            -- 36 канаты
+		{ function() hint("RUN!"); make.chase(27, 0.9, function()
+			kit.hurdles(46, 3); add.mats(1, 26, 44); kit.gaps(1, 22, 18); kit.spinner(34, 110, 0, true)
+		end) end, RIGHT },                                                                                       -- 37 погоня через стену
+		{ function() kit.rollers(80, 4.4); add.smash(1, 44) end },                                               -- 38 бочки и стена
+		{ function() add.glide(1, 78, 0); add.mats(1, 26, 40) end, RIGHT },                                      -- 39 полёт и стена
+		{ function() add.balls(84, 4.4, 14, rgb(120, 200, 60)); kit.crushers(40, 2, 2.4) end },                  -- 40 большой матч
+		-- ЗОНА 5 · ВЫПУСКНОЙ (кресло химика: щит на три удара)
+		{ function() hint("SHIELD ×3!"); add.shields(3, 66) end, LEFT },                                         -- 41 три лазерные стены
+		{ function() hint("STAY ON THE BRIGHT COLOUR!"); add.disco(11, 3.6) end },                                -- 42 танцпол
+		{ function() hint("HOP ON THE BUS!"); add.bus({ "L", "R", "J", "R", "L", "J" }, 36) end, RIGHT },        -- 43 ночной автобус
+		{ function() add.pages(9, 2.7, 12) end, RIGHT },                                                         -- 44 быстрые страницы
+		{ function() add.glide(2, 96, 0) end, LEFT },                                                            -- 45 дальний полёт
+		{ function() hint("RED EYES: FREEZE!"); add.watch(190, 3.4, 5) end, LEFT },                              -- 46 сова-диджей
+		{ function() make.slide(250, 72, 38, 8) end },                                                           -- 47 огромная горка
+		{ function() COLORS.coffee = rgb(255, 110, 190); make.flood(9, 10, 8, 14, 6.2) end, RIGHT },             -- 48 розовый лимонад
+		{ function() kit.lasers(54, 4, 2.1); add.shields(2, 66) end, RIGHT },                                    -- 49 лазеры и стены
+		{ function() hint("LAST STAGE!"); make.chase(30, 0.9, function()
+			kit.spinner(36, 130, 0, true); add.smash(1, 40); kit.gaps(1, 24, 20); add.mats(1, 26, 46); add.glide(1, 74, 0); kit.hurdles(46, 3)
+		end) end },                                                                                              -- 50 последняя погоня и финиш
+	}
+
+	------------------------------------------------------------
+	-- УКРАШЕНИЯ: большие вещи крутятся сбоку, мелкие стоят на площадках у дороги
+	------------------------------------------------------------
+	local GLOW, STEEL, CYL, ROUND = { Material = NEON }, { Material = METAL }, { Shape = CYLINDER }, { Shape = BALL }
+	local GIANTS: any = {}
+	function GIANTS.globe(m, c)
+		rgbPart(m, "Globe", V(9, 9, 9), c * CFrame.new(0, 1, 0), 70, 160, 245, ROUND)
+		for _, land in ipairs({ { 3, 3.4, 2.4, 4 }, { -3.2, 2, 2.6, 3.6 }, { 1.4, -1.4, -3.6, 4 }, { -2.4, 3.2, -2.6, 3.2 } }) do
+			rgbPart(m, "Land", V(land[4], land[4], land[4]), c * CFrame.new(land[1] * 0.9, land[2], land[3] * 0.9), 95, 205, 100, ROUND)
+		end
+		rgbPart(m, "GlobeAxis", V(13, 0.6, 0.6), c * CFrame.new(0, 1, 0) * CFrame.Angles(0, 0, math.rad(68)), 255, 200, 60, CYL)
+		rgbPart(m, "GlobeStand", V(3, 1.2, 1.2), c * CFrame.new(0, -5, 0) * VERTICAL, 170, 105, 55, CYL)
+		rgbPart(m, "GlobeFoot", V(0.9, 7, 7), c * CFrame.new(0, -6.6, 0) * VERTICAL, 170, 105, 55, CYL)
+	end
+	function GIANTS.books(m, c)
+		for i, col in ipairs({ { 230, 65, 65 }, { 65, 135, 235 }, { 255, 190, 50 } }) do
+			local b = c * CFrame.new(0, -4.4 + i * 2.1, 0) * CFrame.Angles(0, math.rad(i * 25), 0)
+			rgbPart(m, "BookCover", V(9, 2, 7), b, col[1], col[2], col[3])
+			rgbPart(m, "BookPages", V(8.6, 1.4, 7.1), b * CFrame.new(0.5, 0, 0.2), 255, 252, 238)
+		end
+		rgbPart(m, "Apple", V(4, 4, 4), c * CFrame.new(0, 4.6, 0), 230, 45, 50, ROUND)
+		rgbPart(m, "AppleLeaf", V(1.8, 0.4, 0.9), c * CFrame.new(0.8, 6.9, 0) * CFrame.Angles(0, 0, math.rad(25)), 90, 200, 90)
+	end
+	function GIANTS.backpack(m, c)
+		rgbPart(m, "Bag", V(5, 9, 8), c, 235, 80, 80)
+		rgbPart(m, "BagTop", V(8, 5, 5), c * CFrame.new(0, 4.2, 0) * CFrame.Angles(0, math.rad(90), 0), 235, 80, 80, CYL)
+		rgbPart(m, "BagPocket", V(2, 4.6, 6.4), c * CFrame.new(-3, -1.6, 0), 255, 205, 70)
+		rgbPart(m, "BagZip", V(0.4, 0.5, 5), c * CFrame.new(-4.1, 0, 0), 60, 60, 85)
+		for _, z in ipairs({ -2.2, 2.2 }) do
+			rgbPart(m, "BagStrap", V(1, 8, 1.3), c * CFrame.new(3, 0, z), 60, 80, 170)
+		end
+	end
+	function GIANTS.bell(m, c)
+		rgbPart(m, "Bell", V(6, 8, 8), c * VERTICAL, 255, 200, 50, { Shape = CYLINDER, Material = FOIL })
+		rgbPart(m, "BellTop", V(8, 8, 8), c * CFrame.new(0, 3, 0), 255, 200, 50, { Shape = BALL, Material = FOIL })
+		rgbPart(m, "BellRim", V(1.2, 10, 10), c * CFrame.new(0, -3, 0) * VERTICAL, 235, 165, 30, { Shape = CYLINDER, Material = FOIL })
+		rgbPart(m, "BellTongue", V(2.6, 2.6, 2.6), c * CFrame.new(0, -4.4, 0), 120, 80, 40, ROUND)
+		rgbPart(m, "BellHandle", V(1.4, 3, 3), c * CFrame.new(0, 7.6, 0), 170, 105, 55, CYL)
+	end
+	-- табличка с надписью: каждая следующая — новая
+	local TEXTS = { "NO RUNNING!", "A+", "HURRY UP!", "HOMEWORK: WIN!", "BE COOL!", "2 + 2 = 4" }
+	local textCount = 0
+	function GIANTS.board(m, c)
+		textCount += 1
+		rgbPart(m, "BoardWood", V(0.8, 8, 14), c, 170, 105, 55)
+		local plate = rgbPart(m, "BoardFace", V(1.1, 7, 13), c, 30, 100, 70)
+		for _, face in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
+			sign(plate, face, TEXTS[(textCount - 1) % #TEXTS + 1], rgb(255, 250, 215))
+		end
+		for _, z in ipairs({ -5, 5 }) do
+			rgbPart(m, "BoardLeg", V(0.8, 7, 0.8), c * CFrame.new(0, -7, z), 170, 105, 55)
+		end
+	end
+	function GIANTS.pencils(m, c)
+		rgbPart(m, "Cup", V(6, 7, 7), c * CFrame.new(0, -2.4, 0) * VERTICAL, 90, 160, 250, CYL)
+		for i, p in ipairs({ { -1.6, 0, 12, 255, 200, 40 }, { 1.5, 1.2, -10, 240, 80, 80 }, { 0.6, -1.6, 4, 95, 200, 110 } }) do
+			local body = c * CFrame.new(p[1], 3.4, p[2]) * CFrame.Angles(math.rad(p[3] * 0.6), 0, math.rad(p[3]))
+			rgbPart(m, "Pencil", V(8, 1.7, 1.7), body * VERTICAL, p[4], p[5], p[6], CYL)
+			rgbPart(m, "PencilTip", V(1.5, 1.5, 1.5), body * CFrame.new(0, 4.2, 0), 235, 195, 145, ROUND)
+		end
+	end
+	function GIANTS.flask(m, c)
+		rgbPart(m, "Flask", V(9, 9, 9), c * CFrame.new(0, -1.4, 0), 200, 245, 255, { Shape = BALL, Transparency = 0.5 })
+		rgbPart(m, "FlaskAcid", V(7.6, 7.6, 7.6), c * CFrame.new(0, -1.9, 0), 90, 240, 110, { Shape = BALL, Material = NEON })
+		rgbPart(m, "FlaskNeck", V(6, 2.8, 2.8), c * CFrame.new(0, 5, 0) * VERTICAL, 200, 245, 255, { Shape = CYLINDER, Transparency = 0.35 })
+		rgbPart(m, "FlaskRim", V(0.8, 3.8, 3.8), c * CFrame.new(0, 8, 0) * VERTICAL, 245, 250, 255, CYL)
+		for i, b in ipairs({ { 0.4, 9.8, 0.3, 1.6 }, { -0.8, 12, 0.5, 1.2 }, { 0.6, 13.8, -0.4, 0.9 } }) do
+			rgbPart(m, "FlaskBubble", V(b[4], b[4], b[4]), c * CFrame.new(b[1], b[2], b[3]), 200, 255, i % 2 == 0 and 255 or 170, { Shape = BALL, Material = NEON })
+		end
+	end
+	function GIANTS.atom(m, c)
+		rgbPart(m, "Core", V(3.6, 3.6, 3.6), c, 255, 90, 120, { Shape = BALL, Material = NEON })
+		for ring = 0, 2 do
+			local plane = c * CFrame.Angles(math.rad(ring * 60), 0, 0) * CFrame.Angles(0, 0, math.rad(20))
+			for i = 0, 9 do
+				local a = math.rad(i * 36)
+				rgbPart(m, "Orbit", V(0.5, 0.5, 4.5), plane * CFrame.Angles(0, a, 0) * CFrame.new(7, 0, 0), 120, 190, 255)
+			end
+			rgbPart(m, "Electron", V(1.8, 1.8, 1.8), plane * CFrame.new(7, 0, 0), 255, 230, 90, { Shape = BALL, Material = NEON })
+		end
+	end
+	function GIANTS.microscope(m, c)
+		rgbPart(m, "MicroBase", V(8, 1.4, 6), c * CFrame.new(0, -5.4, 0), 70, 80, 120)
+		rgbPart(m, "MicroArm", V(1.8, 9, 2.4), c * CFrame.new(2.6, -1, 0), 70, 80, 120)
+		rgbPart(m, "MicroStage", V(5.4, 0.8, 5), c * CFrame.new(-0.6, -2.2, 0), 190, 200, 220, STEEL)
+		rgbPart(m, "MicroTube", V(9, 2.4, 2.4), c * CFrame.new(-0.4, 3, 0) * CFrame.Angles(0, 0, math.rad(68)), 245, 245, 250, CYL)
+		rgbPart(m, "MicroEye", V(1.4, 3, 3), c * CFrame.new(1.4, 7.4, 0) * CFrame.Angles(0, 0, math.rad(68)), 60, 200, 255, { Shape = CYLINDER, Material = NEON })
+	end
+	function GIANTS.ball(m, c)
+		rgbPart(m, "Basketball", V(10, 10, 10), c, 245, 125, 35, ROUND)
+		for _, turn in ipairs({ CFrame.new(), CFrame.Angles(0, math.rad(90), 0), VERTICAL }) do
+			rgbPart(m, "BallSeam", V(0.5, 10.15, 10.15), c * turn, 70, 35, 20, CYL)
+		end
+	end
+	function GIANTS.trophy(m, c)
+		rgbPart(m, "TrophyBase", V(6, 2, 6), c * CFrame.new(0, -6, 0), 120, 75, 45)
+		rgbPart(m, "TrophyLeg", V(4, 1.6, 1.6), c * CFrame.new(0, -3.4, 0) * VERTICAL, 255, 200, 50, { Shape = CYLINDER, Material = FOIL })
+		rgbPart(m, "TrophyCup", V(6, 7, 7), c * CFrame.new(0, 2, 0) * VERTICAL, 255, 200, 50, { Shape = CYLINDER, Material = FOIL })
+		rgbPart(m, "TrophyBottom", V(7, 7, 7), c * CFrame.new(0, -0.6, 0), 255, 200, 50, { Shape = BALL, Material = FOIL })
+		rgbPart(m, "TrophyInside", V(0.3, 6, 6), c * CFrame.new(0, 5, 0) * VERTICAL, 190, 130, 20, CYL)
+		for _, z in ipairs({ -1, 1 }) do
+			rgbPart(m, "TrophyHandle", V(1, 1, 2.6), c * CFrame.new(0, 4, z * 4.4), 255, 220, 110)
+			rgbPart(m, "TrophyHandle", V(1, 4, 1), c * CFrame.new(0, 2.4, z * 5.4), 255, 220, 110)
+			rgbPart(m, "TrophyHandle", V(1, 1, 2.6), c * CFrame.new(0, 0.4, z * 4.4), 255, 220, 110)
+		end
+	end
+	function GIANTS.dumbbell(m, c)
+		local body = c * CFrame.Angles(0, 0, math.rad(18))
+		rgbPart(m, "DumbBar", V(11, 1.2, 1.2), body, 200, 205, 220, { Shape = CYLINDER, Material = METAL })
+		for _, s in ipairs({ -1, 1 }) do
+			rgbPart(m, "DumbPlate", V(1.6, 8, 8), body * CFrame.new(s * 4.2, 0, 0), 230, 60, 60, CYL)
+			rgbPart(m, "DumbPlate", V(1.4, 6, 6), body * CFrame.new(s * 5.8, 0, 0), 60, 65, 85, CYL)
+		end
+	end
+	function GIANTS.disco(m, c)
+		rgbPart(m, "DiscoBall", V(10, 10, 10), c, 205, 215, 240, { Shape = BALL, Material = FOIL, Reflectance = 0.25 })
+		for i = 0, 11 do
+			local a, y = math.rad(i * 60), (i // 6 == 0) and 2.6 or -2.2
+			local r = math.sqrt(25 - y * y) - 0.1
+			local color = DISCO[i % 4 + 1]
+			rgbPart(m, "DiscoSpot", V(1.8, 1.8, 1.8), c * CFrame.new(math.cos(a) * r, y, math.sin(a) * r), color.R * 255, color.G * 255, color.B * 255, { Shape = BALL, Material = NEON })
+		end
+		rgbPart(m, "DiscoString", V(9, 0.4, 0.4), c * CFrame.new(0, 9, 0) * VERTICAL, 200, 205, 220, CYL)
+	end
+	function GIANTS.cap(m, c)
+		rgbPart(m, "CapHead", V(3.4, 8, 8), c * CFrame.new(0, -1.6, 0) * VERTICAL, 60, 40, 130, CYL)
+		rgbPart(m, "CapTop", V(12, 0.8, 12), c * CFrame.new(0, 0.6, 0) * CFrame.Angles(0, math.rad(45), 0), 85, 55, 175)
+		rgbPart(m, "CapButton", V(1.4, 1.4, 1.4), c * CFrame.new(0, 1.2, 0), 255, 205, 60, ROUND)
+		rgbPart(m, "CapString", V(6, 0.4, 0.4), c * CFrame.new(3, 1.1, 0), 255, 205, 60, CYL)
+		rgbPart(m, "CapTassel", V(4, 1.2, 1.2), c * CFrame.new(6, -1, 0) * VERTICAL, 255, 205, 60, { Shape = CYLINDER, Material = NEON })
+	end
+	function GIANTS.balloons(m, c)
+		for i, b in ipairs({ { 0, 4, 0, 255, 90, 150 }, { -3.4, 2, 2, 90, 200, 255 }, { 3.2, 1.8, 1.8, 255, 215, 70 }, { 0.4, 1, -3.6, 130, 235, 130 }, { -0.4, 7.4, 1.4, 200, 120, 255 } }) do
+			rgbPart(m, "Balloon", V(5, 5, 5), c * CFrame.new(b[1], b[2], b[3]), b[4], b[5], b[6], ROUND)
+			rgbPart(m, "BalloonString", V(0.2, 8, 0.2), c * CFrame.new(b[1] * 0.5, b[2] - 6, b[3] * 0.5) * CFrame.Angles(math.rad(b[3] * 3), 0, math.rad(-b[1] * 3)), 235, 235, 245)
+			if i == 1 then
+				rgbPart(m, "BalloonWeight", V(2.4, 1.6, 2.4), c * CFrame.new(0, -7, 0), 255, 200, 50)
+			end
+		end
+	end
+
+	local PROPS = {
+		function(c) -- ряд шкафчиков
+			for k = -1, 1 do
+				local r, g, b = ({ 235, 70, 255 })[k + 2], ({ 80, 140, 190 })[k + 2], ({ 80, 240, 45 })[k + 2]
+				rgbPart(decor, "Locker", V(3.6, 11, 3.8), c * CFrame.new(0, 5.5, k * 4), r, g, b)
+				rgbPart(decor, "LockerVent", V(0.3, 1.6, 2.2), c * CFrame.new(-1.8, 9, k * 4), 45, 50, 75)
+				rgbPart(decor, "LockerKnob", V(0.4, 1.4, 0.5), c * CFrame.new(-1.9, 5.4, k * 4 + 1.2), 255, 235, 150, GLOW)
+			end
+		end,
+		function(c) -- парта со стулом
+			rgbPart(decor, "TableTop", V(4.4, 0.5, 8), c * CFrame.new(-0.6, 4, 0), 240, 190, 120)
+			for _, z in ipairs({ -3.4, 3.4 }) do
+				rgbPart(decor, "TableLeg", V(3.6, 3.8, 0.4), c * CFrame.new(-0.6, 1.9, z), 70, 140, 230)
+			end
+			rgbPart(decor, "SchoolBook", V(1.8, 0.6, 2.4), c * CFrame.new(-0.6, 4.5, 1.6), 230, 70, 70)
+			rgbPart(decor, "SchoolBook", V(1.7, 0.6, 2.2), c * CFrame.new(-0.5, 5.1, 1.5) * CFrame.Angles(0, math.rad(18), 0), 255, 200, 60)
+			rgbPart(decor, "StoolSeat", V(2.6, 0.5, 3), c * CFrame.new(3, 2.6, 0), 240, 190, 120)
+			rgbPart(decor, "StoolBack", V(0.5, 3.2, 3), c * CFrame.new(4.2, 4.6, 0), 240, 190, 120)
+			rgbPart(decor, "StoolLeg", V(0.6, 2.4, 0.6), c * CFrame.new(3, 1.2, 0), 70, 140, 230)
+		end,
+		function(c) -- лабораторный стол с пробирками
+			rgbPart(decor, "LabTable", V(5, 4, 11), c * CFrame.new(0, 2, 0), 245, 250, 255)
+			rgbPart(decor, "LabTop", V(5.6, 0.5, 11.6), c * CFrame.new(0, 4.2, 0), 60, 70, 105)
+			for k = -2, 2 do
+				local r, g, b = ({ 255, 90, 110, 255, 190 })[k + 3], ({ 90, 230, 190, 220, 100 })[k + 3], ({ 180, 110, 255, 80, 255 })[k + 3]
+				rgbPart(decor, "TestTube", V(2.4 + (k % 2), 1.3, 1.3), c * CFrame.new(-0.6, 5.8, k * 2) * VERTICAL, r, g, b, { Shape = CYLINDER, Material = NEON })
+				rgbPart(decor, "TestRim", V(0.4, 1.7, 1.7), c * CFrame.new(-0.6, 7 + (k % 2) / 2, k * 2) * VERTICAL, 240, 250, 255, CYL)
+			end
+		end,
+		function(c) -- баскетбольный щит
+			rgbPart(decor, "HoopPole", V(1.2, 13, 1.2), c * CFrame.new(3, 6.5, 0), 70, 75, 100)
+			rgbPart(decor, "HoopBoard", V(0.5, 6, 9), c * CFrame.new(2, 13, 0), 250, 250, 255)
+			rgbPart(decor, "HoopSquare", V(0.6, 2.6, 3.6), c * CFrame.new(1.9, 12.4, 0), 235, 60, 60)
+			for i = 0, 7 do
+				local a = math.rad(i * 45)
+				rgbPart(decor, "HoopRing", V(0.5, 0.5, 1.8), c * CFrame.new(-0.4, 11, 0) * CFrame.Angles(0, a, 0) * CFrame.new(2, 0, 0), 255, 110, 40, GLOW)
+			end
+			rgbPart(decor, "SpareBall", V(3, 3, 3), c * CFrame.new(-1.5, 1.5, 3.6), 245, 125, 35, ROUND)
+		end,
+		function(c) -- колонки и прожектор
+			for _, z in ipairs({ -3.6, 3.6 }) do
+				rgbPart(decor, "Speaker", V(5, 11, 5), c * CFrame.new(0, 5.5, z), 40, 38, 66)
+				rgbPart(decor, "SpeakerBig", V(0.5, 4, 4), c * CFrame.new(-2.5, 3.4, z), 255, 90, 190, { Shape = CYLINDER, Material = NEON })
+				rgbPart(decor, "SpeakerSmall", V(0.5, 2.4, 2.4), c * CFrame.new(-2.5, 8, z), 80, 220, 255, { Shape = CYLINDER, Material = NEON })
+			end
+			rgbPart(decor, "PartyLight", V(2.6, 2.6, 2.6), c * CFrame.new(0, 12.4, 0), 255, 230, 90, { Shape = BALL, Material = NEON })
+		end,
+	}
+
+	return {
+		Stages = STAGES,
+		Giants = GIANTS,
+		Props = PROPS,
+		ZoneGiants = {
+			{ "backpack", "books", "bell", "board" },
+			{ "globe", "pencils", "books", "board" },
+			{ "flask", "atom", "microscope", "board" },
+			{ "ball", "trophy", "dumbbell", "board" },
+			{ "disco", "cap", "balloons", "board" },
+		},
+		City = false, -- вместо небоскрёбов облака и на последней зоне
+	}
+end
+
+return School
+]]></string>
+      </Properties>
+    </Item>
   </Item>
-  <Item class="StarterPlayer" referent="3">
+  <Item class="StarterPlayer" referent="4">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="4">
+    <Item class="StarterPlayerScripts" referent="5">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="5">
+      <Item class="LocalScript" referent="6">
         <Properties>
           <string name="Name">ChairObbyClient</string>
           <string name="Source"><![CDATA[-- ChairObbyClient: LocalScript в StarterPlayer > StarterPlayerScripts
@@ -4071,16 +5260,23 @@ for _, name in ipairs({ "ChairAction", "Notify", "GoLobby", "OpenShop", "ClaimRe
 	net[name] = remotes:WaitForChild(name)
 end
 local shopFolder = ReplicatedStorage:WaitForChild("ChairShop")
-local course = Workspace:WaitForChild("Course")
-local hazardsFolder = course:WaitForChild("Hazards")
-local moversFolder = course:WaitForChild("Movers")
-local checkpointsFolder = course:WaitForChild("Checkpoints")
-local startPad = course:WaitForChild("StartPad")
 local lobby = Workspace:WaitForChild("Lobby")
 local lobbySpawn = lobby:WaitForChild("LobbySpawn")
 
-local TOTAL = course:GetAttribute("TotalStages") or #checkpointsFolder:GetChildren()
-local ZONE_LENGTH = course:GetAttribute("ZoneLength") or 10
+-- Трассы построенных миров: [номер мира] = { папки этой трассы }
+local worlds: { any } = {}
+for i = 1, #ReplicatedStorage:WaitForChild("Worlds"):GetChildren() do
+	local cfg = ReplicatedStorage.Worlds:WaitForChild(tostring(i))
+	if cfg:GetAttribute("Ready") then
+		local course = Workspace:WaitForChild(i == 1 and "Course" or "Course" .. i)
+		worlds[i] = {
+			folder = course, hazards = course:WaitForChild("Hazards"), movers = course:WaitForChild("Movers"),
+			checkpoints = course:WaitForChild("Checkpoints"), coins = course:WaitForChild("Coins"), decor = course:WaitForChild("Decor"),
+			start = course:WaitForChild("StartPad"), total = course:GetAttribute("TotalStages") or 1,
+		}
+	end
+end
+local ZONE_LENGTH = worlds[1].folder:GetAttribute("ZoneLength") or 10
 
 local SETTINGS = {
 	HitboxBottom = 0.5, -- нижний край «зоны поражения» над полом (колёсики не считаются)
@@ -4131,11 +5327,21 @@ local RU: { [string]: any } = {
 	["Turbo Chair"] = "Турбо-кресло",
 	["Golden Throne"] = "Золотой трон",
 	["Comet Chair"] = "Кресло «Комета»",
+	["School Desk"] = "Школьная парта",
+	["Paper Plane"] = "Бумажный самолётик",
+	["Basketball Chair"] = "Кресло-мяч",
+	["Chemist Chair"] = "Кресло химика",
+	["Principal's Throne"] = "Трон директора",
+	["Rocket Bus"] = "Ракетный автобус",
 	["Speed"] = "Скорость",
 	["Double jump"] = "Двойной прыжок",
 	["Dash"] = "Рывок",
 	["Shield"] = "Щит",
 	["Blocks a hit"] = "Щит от удара",
+	["Triple jump"] = "Тройной прыжок",
+	["Glides"] = "Парит в воздухе",
+	["Smashes walls"] = "Таран стен",
+	["Coin magnet"] = "Магнит монет",
 	["No abilities"] = "Без умений",
 	["Equipped"] = "Выбрано",
 	["Equip"] = "Выбрать",
@@ -4150,6 +5356,7 @@ local RU: { [string]: any } = {
 	-- Товары за Robux
 	["Double coins for stages and finishes, forever"] = "Навсегда вдвое больше монет за этапы и финиш",
 	["Coins ×%s, double jump, dash, shield. The best chair in World %s!"] = "Монеты ×%s, двойной прыжок, рывок, щит. Лучшее кресло мира %s!",
+	["Coins ×%s, triple jump, glide, wall smash, shield. The best chair in World %s!"] = "Монеты ×%s, тройной прыжок, полёт, таран, щит. Лучшее кресло мира %s!",
 	["1 skip"] = "1 пропуск",
 	["5 skips"] = "5 пропусков",
 	["Handful of coins"] = "Горсть монет",
@@ -4193,6 +5400,10 @@ local RU: { [string]: any } = {
 	["Play"] = "Играть",
 	["Soon"] = "Скоро",
 	["This world is still being built"] = "Этот мир ещё строится",
+	["Finish World %d"] = "Пройди мир %d",
+	["Finish World %d first: then «%s» opens!"] = "Сначала пройди мир %d, и откроется «%s»!",
+	["You need the %s or better"] = "Нужно: %s или сильнее",
+	["World %d «%s» is open! Go through the door"] = "Мир %d «%s» открыт! Заезжай в дверь",
 
 	-- Во время игры
 	["Zone %d  ·  Stage %d of %d"] = "Зона %d  ·  Этап %d из %d",
@@ -4202,6 +5413,12 @@ local RU: { [string]: any } = {
 	["Double jump: press jump again in the air"] = "Двойной прыжок: нажми прыжок ещё раз в воздухе",
 	["Dash: tap the lightning bolt"] = "Рывок: жми на молнию",
 	["Dash: press Q"] = "Рывок: клавиша Q",
+	["Triple jump: you can jump twice more in the air"] = "Тройной прыжок: в воздухе можно прыгнуть ещё дважды",
+	["Hold jump in the air to glide"] = "Держи прыжок в воздухе, и кресло полетит",
+	["Your dash breaks book walls: press Q"] = "Рывок пробивает книжные стены: клавиша Q",
+	["Your dash breaks book walls: tap the lightning bolt"] = "Рывок пробивает книжные стены: жми на молнию",
+	["Dash into the books: press Q!"] = "Рывок в книги: клавиша Q!",
+	["Dash into the books: tap the lightning bolt!"] = "Рывок в книги: жми на молнию!",
 	["The shield blocks a hit and recharges in %d seconds"] = "Щит простит удар и зарядится за %d секунд",
 	["Press again to skip this stage"] = "Нажми ещё раз, чтобы пропустить этап",
 	["No skips left. Look for them in gifts!"] = "Пропусков нет. Ищи их в подарках!",
@@ -4231,6 +5448,7 @@ local RU: { [string]: any } = {
 	-- Таблички в мире
 	["OFFICE CHAIR OBBY"] = "ОББИ НА ОФИСНОМ КРЕСЛЕ",
 	["CHAIR SHOP"] = "МАГАЗИН КРЕСЕЛ",
+	["SCHOOL CHAIRS"] = "ШКОЛЬНЫЕ КРЕСЛА",
 	["BEST TIME"] = "ЛУЧШЕЕ ВРЕМЯ",
 	["WORLD %s"] = "МИР %s",
 	["ZONE %s"] = "ЗОНА %s",
@@ -4247,6 +5465,11 @@ local RU: { [string]: any } = {
 	["WAREHOUSE"] = "СКЛАД",
 	["SERVER ROOM"] = "СЕРВЕРНАЯ",
 	["ROOFTOP"] = "КРЫША",
+	["HALLWAY"] = "КОРИДОР",
+	["CLASSROOM"] = "КЛАСС",
+	["SCIENCE LAB"] = "ЛАБОРАТОРИЯ",
+	["GYM"] = "СПОРТЗАЛ",
+	["PROM NIGHT"] = "ВЫПУСКНОЙ",
 	["BOSS"] = "БОСС",
 	["DON'T FALL!"] = "НЕ ПАДАЙ!",
 	["GO GO GO!"] = "ВПЕРЁД!",
@@ -4263,6 +5486,24 @@ local RU: { [string]: any } = {
 	["DASH TO THE GATE!"] = "РЫВОК К ВОРОТАМ!",
 	["REMEMBER THE CODE!"] = "ЗАПОМНИ КОД!",
 	["SHIELD ON!"] = "ВКЛЮЧАЙ ЩИТ!",
+	["LOCKERS BITE!"] = "ШКАФЧИКИ КУСАЮТСЯ!",
+	["SOLVE IT!"] = "РЕШИ ПРИМЕР!",
+	["HOP ON THE BUS!"] = "САДИСЬ НА АВТОБУС!",
+	["RED EYES: FREEZE!"] = "КРАСНЫЕ ГЛАЗА: ЗАМРИ!",
+	["DASH TO SMASH!"] = "ПРОБЕЙ РЫВКОМ!",
+	["RUN AND SMASH!"] = "УДИРАЙ И ПРОБИВАЙ!",
+	["HOLD JUMP TO GLIDE!"] = "ДЕРЖИ ПРЫЖОК И ЛЕТИ!",
+	["RIDE A BUBBLE!"] = "ПРОКАТИСЬ НА ПУЗЫРЕ!",
+	["TRIPLE JUMP!"] = "ТРОЙНОЙ ПРЫЖОК!",
+	["WATCH THE BALLS!"] = "БЕРЕГИСЬ МЯЧЕЙ!",
+	["SHIELD ×%s!"] = "ЩИТ ×%s!",
+	["STAY ON THE BRIGHT COLOUR!"] = "СТОЙ НА ЯРКОМ ЦВЕТЕ!",
+	["NO RUNNING!"] = "НЕ БЕГАТЬ!",
+	["A+"] = "5+",
+	["HURRY UP!"] = "ПОТОРОПИСЬ!",
+	["HOMEWORK: WIN!"] = "ДОМАШКА: ПОБЕДИТЬ!",
+	["BE COOL!"] = "БУДЬ КРУТЫМ!",
+	["STOP"] = "СТОП",
 	["LAST STAGE!"] = "ПОСЛЕДНИЙ ЭТАП!",
 	["TODAY'S TASK:"] = "ЗАДАЧА НА СЕГОДНЯ:",
 	["roll to the finish"] = "доехать до финиша",
@@ -4333,7 +5574,10 @@ end
 ----------------------------------------------------------------
 -- Вспомогательное
 ----------------------------------------------------------------
-local function fmt(n)
+local function fmt(n) -- 1,234; от миллиона коротко: 1.25M
+	if n >= 1000000 then
+		return string.format("%.2f", math.floor(n / 10000) / 100):gsub("%.?0+$", "") .. "M"
+	end
 	local s = tostring(math.floor(n))
 	local formatted = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
 	return (formatted:gsub("^,", ""))
@@ -4348,7 +5592,11 @@ local function currentStage()
 end
 
 local function currentLocation()
-	return player:GetAttribute("Location") or 0 -- 0 = лобби, 1 = Мир 1
+	return player:GetAttribute("Location") or 0 -- 0 = лобби, 1 = Мир 1, 2 = Мир 2
+end
+-- мир, в котором игрок сейчас, а в лобби — где он играл последний раз
+local function currentWorld()
+	return math.clamp(player:GetAttribute("World") or 1, 1, #worlds)
 end
 
 local function respawnCFrame(loc, stage)
@@ -4356,7 +5604,8 @@ local function respawnCFrame(loc, stage)
 		local p = lobbySpawn.Position + Vector3.new(0, 4, 0)
 		return CFrame.lookAt(p, p + Vector3.new(1, 0, 0)), p.Y - 30
 	end
-	local pad = (stage > 0 and checkpointsFolder:FindFirstChild("Checkpoint" .. stage)) or startPad
+	local world = worlds[loc] or worlds[1]
+	local pad = (stage > 0 and world.checkpoints:FindFirstChild("Checkpoint" .. stage)) or world.start
 	local top = pad.Position + Vector3.new(0, pad.Size.Y / 2 + 3.5, 0)
 	-- Exit — куда от этой площадки идёт трасса, FallY — ниже этой высоты игрок считается упавшим
 	return CFrame.lookAt(top, top + CFrame.Angles(0, math.rad(pad:GetAttribute("Exit") or 0), 0) * Vector3.new(1, 0, 0)),
@@ -4638,34 +5887,53 @@ ICONS.jump2 = {
 	J(34, 36, 44, 18, 0.45, -45, P.green), J(66, 36, 44, 18, 0.45, 45, P.green),
 	J(34, 70, 44, 18, 0.45, -45, P.green), J(66, 70, 44, 18, 0.45, 45, P.green),
 }
+ICONS.jump3 = {}
+for i = 0, 2 do
+	table.insert(ICONS.jump3, J(35, 24 + i * 27, 42, 16, 0.45, -42, P.orange))
+	table.insert(ICONS.jump3, J(65, 24 + i * 27, 42, 16, 0.45, 42, P.orange))
+end
+ICONS.glide = { -- бумажный самолётик
+	J(44, 58, 74, 16, 0.3, -32, P.metal), J(40, 40, 78, 18, 0.35, -14, P.white), J(60, 60, 18, 66, 0.35, 24, P.white),
+	D(52, 48, 60, 5, 0.5, -38, P.blue),
+}
+ICONS.ram = { -- кулак-таран: молния пробивает кирпич
+	S(30, 26, 40, 26, 0.12, -8, P.red), S(76, 24, 34, 26, 0.12, 14, P.red), S(24, 76, 34, 26, 0.12, 10, P.red), S(72, 78, 40, 26, 0.12, -12, P.red),
+	J(58, 30, 20, 42, 0.2, 26, P.gold), J(42, 70, 20, 42, 0.2, 26, P.gold), J(50, 50, 48, 17, 0.3, -8, P.gold),
+}
+ICONS.magnet = {
+	S(28, 34, 24, 48, 0.1, 0, P.red), S(72, 34, 24, 48, 0.1, 0, P.red), S(50, 66, 68, 44, 0.5, 0, P.red), S(28, 16, 24, 18, 0.1, 0, P.metal), S(72, 16, 24, 18, 0.1, 0, P.metal),
+	D(28, 44, 21, 26, 0, 0, P.red), D(72, 44, 21, 26, 0, 0, P.red), D(50, 45, 21, 40, 0.45, 0, INK2),
+}
 ICONS.plus = { J(50, 50, 80, 26, 0.35, 0, P.white), J(50, 50, 26, 80, 0.35, 0, P.white) }
 
 -- монетка поменьше в любом месте значка
-local COIN_DARK = { rgb(225, 135, 20), rgb(235, 150, 30) }
-local function smallCoin(list, x, y, size)
-	table.insert(list, S(x, y, size, size, 0.5, 0, P.gold))
-	table.insert(list, D(x, y, size * 0.62, size * 0.62, 0.5, 0, COIN_DARK))
-	table.insert(list, D(x, y, size * 0.46, size * 0.46, 0.5, 0, { rgb(255, 225, 100), rgb(255, 200, 60) }))
-end
-ICONS.coins1 = {}
-smallCoin(ICONS.coins1, 32, 64, 46)
-smallCoin(ICONS.coins1, 70, 66, 46)
-smallCoin(ICONS.coins1, 51, 36, 50)
-ICONS.coins2 = {
-	S(50, 24, 40, 16, 0.4, 0, P.wood), S(50, 62, 80, 66, 0.45, 0, P.wood), S(50, 33, 46, 10, 0.5, 0, P.gold),
-}
-smallCoin(ICONS.coins2, 50, 63, 42)
-smallCoin(ICONS.coins2, 86, 84, 26)
-ICONS.coins3 = {}
-smallCoin(ICONS.coins3, 30, 36, 34)
-smallCoin(ICONS.coins3, 70, 36, 34)
-smallCoin(ICONS.coins3, 50, 28, 38)
-for _, piece in ipairs({
-	S(50, 66, 92, 50, 0.14, 0, P.wood), S(50, 50, 96, 16, 0.4, 0, P.gold),
-	S(22, 72, 10, 38, 0.2, 0, P.gold), S(78, 72, 10, 38, 0.2, 0, P.gold),
-	S(50, 62, 20, 24, 0.3, 0, P.gold), D(50, 63, 7, 11, 0.4, 0, INK2),
-}) do
-	table.insert(ICONS.coins3, piece)
+do
+	local COIN_DARK = { rgb(225, 135, 20), rgb(235, 150, 30) }
+	local function smallCoin(list, x, y, size)
+		table.insert(list, S(x, y, size, size, 0.5, 0, P.gold))
+		table.insert(list, D(x, y, size * 0.62, size * 0.62, 0.5, 0, COIN_DARK))
+		table.insert(list, D(x, y, size * 0.46, size * 0.46, 0.5, 0, { rgb(255, 225, 100), rgb(255, 200, 60) }))
+	end
+	ICONS.coins1 = {}
+	smallCoin(ICONS.coins1, 32, 64, 46)
+	smallCoin(ICONS.coins1, 70, 66, 46)
+	smallCoin(ICONS.coins1, 51, 36, 50)
+	ICONS.coins2 = {
+		S(50, 24, 40, 16, 0.4, 0, P.wood), S(50, 62, 80, 66, 0.45, 0, P.wood), S(50, 33, 46, 10, 0.5, 0, P.gold),
+	}
+	smallCoin(ICONS.coins2, 50, 63, 42)
+	smallCoin(ICONS.coins2, 86, 84, 26)
+	ICONS.coins3 = {}
+	smallCoin(ICONS.coins3, 30, 36, 34)
+	smallCoin(ICONS.coins3, 70, 36, 34)
+	smallCoin(ICONS.coins3, 50, 28, 38)
+	for _, piece in ipairs({
+		S(50, 66, 92, 50, 0.14, 0, P.wood), S(50, 50, 96, 16, 0.4, 0, P.gold),
+		S(22, 72, 10, 38, 0.2, 0, P.gold), S(78, 72, 10, 38, 0.2, 0, P.gold),
+		S(50, 62, 20, 24, 0.3, 0, P.gold), D(50, 63, 7, 11, 0.4, 0, INK2),
+	}) do
+		table.insert(ICONS.coins3, piece)
+	end
 end
 
 -- клетчатый флаг финиша: клетки проще расставить циклом
@@ -5313,8 +6581,12 @@ local CARD_DONE = { rgb(214, 245, 205), rgb(170, 226, 165) }
 local CARD_OFF = { rgb(214, 218, 230), rgb(180, 185, 204) }
 
 -- «+50» и «+1 пропуск» под картинкой награды
+-- PackScale: кому открыт следующий мир, тому в подарках и наборах больше монет (WORLDS.Packs на сервере)
+local function packCoins(coins)
+	return coins * (player:GetAttribute("PackScale") or 1)
+end
 local function rewardText(cfg)
-	local coins, skips = cfg:GetAttribute("Coins") or 0, cfg:GetAttribute("Skips") or 0
+	local coins, skips = packCoins(cfg:GetAttribute("Coins") or 0), cfg:GetAttribute("Skips") or 0
 	if coins > 0 and skips > 0 then
 		return fmt(coins) .. "\n+ skip"
 	elseif skips > 0 then
@@ -5408,11 +6680,13 @@ for _, cfg in ipairs(shopFolder:GetChildren()) do
 		Price = cfg:GetAttribute("Price") or 0,
 		Speed = cfg:GetAttribute("Speed") or 0,
 		Jump = cfg:GetAttribute("Jump") or 0,
-		Order = cfg:GetAttribute("Order") or 0,
+		Order = cfg:GetAttribute("Order") or 0, Rank = cfg:GetAttribute("Rank") or 0, -- Rank — кто сильнее, с этим числом сравнивают ворота
 		Pass = cfg:GetAttribute("Pass") or "",
 		World = cfg:GetAttribute("World") or 1, Zone = cfg:GetAttribute("OpensZone") or 0,
 		Coins = cfg:GetAttribute("Coins") or 1,
 		DoubleJump = cfg:GetAttribute("DoubleJump") == true,
+		Triple = cfg:GetAttribute("Triple") == true, Ram = cfg:GetAttribute("Ram") == true,
+		Glide = cfg:GetAttribute("Glide") == true, Magnet = cfg:GetAttribute("Magnet") == true,
 		Dash = cfg:GetAttribute("Dash") == true,
 		DashCooldown = cfg:GetAttribute("DashCooldown") or 4,
 		Shield = cfg:GetAttribute("Shield") or 0, ShieldCooldown = cfg:GetAttribute("ShieldCooldown") or 30,
@@ -5423,10 +6697,12 @@ table.sort(chairDefs, function(a, b)
 end)
 
 local chairById = {}
-local maxSpeed, maxCoins = 0, 0
+local maxOf = {} -- [мир] = { самая большая скорость, больше всего монет }: полоски сравнивают кресла одного мира
 for _, def in ipairs(chairDefs) do
 	chairById[def.Id] = def
-	maxSpeed, maxCoins = math.max(maxSpeed, def.Speed), math.max(maxCoins, def.Coins)
+	local best = maxOf[def.World] or { 0, 0, 0 }
+	maxOf[def.World] = { math.max(best[1], def.Speed), math.max(best[2], def.Coins), best[3] + 1 }
+	def.Tier = best[3] + 1 -- какое оно по счёту в своём мире
 end
 -- кресло, на котором игрок едет сейчас
 local function myChair()
@@ -5439,6 +6715,22 @@ local function ownedSet()
 		set[id] = true
 	end
 	return set
+end
+
+-- ранг самого сильного кресла игрока
+local bestRank
+do
+	local best, bestOf = 0, nil
+	function bestRank()
+		local list = player:GetAttribute("OwnedChairs")
+		if list ~= bestOf then
+			best, bestOf = 0, list
+			for id in pairs(ownedSet()) do
+				best = math.max(best, chairById[id] and chairById[id].Rank or 0)
+			end
+		end
+		return best
+	end
 end
 
 -- фон карточки: от простого кресла к дорогому
@@ -5493,20 +6785,25 @@ end
 
 -- Умения кресла рядом значков; у щита число ударов
 local PERKS = { -- значок, есть ли умение у кресла, что оно делает
-	{ "jump2", function(def) return def.DoubleJump end, "Double jump" },
-	{ "dash", function(def) return def.Dash end, "Dash" },
+	{ "jump2", function(def) return def.DoubleJump and not def.Triple end, "Double jump" },
+	{ "jump3", function(def) return def.Triple end, "Triple jump" },
+	{ "glide", function(def) return def.Glide end, "Glides" },
+	{ "dash", function(def) return def.Dash and not (def.Ram and def.World > 1) end, "Dash" },
+	{ "ram", function(def) return def.Ram and def.World > 1 end, "Smashes walls" },
 	{ "shield", function(def) return def.Shield > 0 end, "Blocks a hit" },
+	{ "magnet", function(def) return def.Magnet end, "Coin magnet" },
 }
 local function perkRow(parent, def, y, size)
 	local list = {}
 	for _, perk in ipairs(PERKS) do
-		if perk[2](def) then
+		if perk[2](def) and perk[1] ~= "magnet" then -- магнит есть у всех кресел Школы, он только в подписи внизу
 			table.insert(list, perk[1])
 		end
 	end
+	size = #list > 3 and math.floor(size * 0.82) or size
 	for i, name in ipairs(list) do
 		local icon = drawIcon(parent, name, size, {
-			AnchorPoint = CENTER, Position = UDim2.new(0.5, (i - (#list + 1) / 2) * (size + 8), 0, y), ZIndex = 4,
+			AnchorPoint = CENTER, Position = UDim2.new(0.5, (i - (#list + 1) / 2) * (size + (#list > 3 and 4 or 8)) - (#list > 3 and 4 or 0), 0, y), ZIndex = 4,
 		})
 		if name == "shield" and def.Shield > 1 then
 			label(icon, {
@@ -5518,35 +6815,50 @@ local function perkRow(parent, def, y, size)
 	return #list
 end
 -- подпись внизу окна: какой значок что значит
-local function perkLegend(w)
-	for i, perk in ipairs(PERKS) do
-		local x = (i - 2) * 240
-		drawIcon(w.body, perk[1], 24, { AnchorPoint = CENTER, Position = UDim2.new(0.5, x - 84, 1, -2), ZIndex = 2 })
-		label(w.body, {
-			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, x - 66, 1, -2), Size = UDim2.fromOffset(180, 22), TextSize = 17,
+local legends = {} -- { строка подписей, её мир }
+local function perkLegend(w, world)
+	local line = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1 }, w.body)
+	table.insert(legends, { line = line, world = world })
+	local list = {}
+	for _, perk in ipairs(PERKS) do
+		for _, def in ipairs(chairDefs) do
+			if def.World == world and perk[2](def) then
+				table.insert(list, perk)
+				break
+			end
+		end
+	end
+	local step = math.min(240, 852 / #list)
+	for i, perk in ipairs(list) do
+		local x = (i - 1 - #list / 2) * step + (step == 240 and 24 or 0)
+		drawIcon(line, perk[1], 24, { AnchorPoint = CENTER, Position = UDim2.new(0.5, x + 14, 0.5, 0), ZIndex = 2 })
+		label(line, {
+			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, x + 31, 0.5, 0), Size = UDim2.fromOffset(step - 32, 22), TextSize = step == 240 and 17 or 12.5,
 			TextColor3 = INK, TextXAlignment = Enum.TextXAlignment.Left, Text = perk[3],
 		}, 0)
 	end
 end
 
 local chairCards = {}
-local shopWorld = 1 -- кресла какого мира показывает магазин
+local shopWorld = 1 -- кресла какого мира показывают магазин и «Мои кресла»
 for _, w in ipairs({ shopWindow, chairsWindow }) do
 	local row = cardRow(w, 354)
-	perkLegend(w)
-	for index, def in ipairs(chairDefs) do
+	for world in ipairs(worlds) do
+		perkLegend(w, world)
+	end
+	for _, def in ipairs(chairDefs) do
 		local c = card(row, def.Order, 132, CARD)
 		local top = make("Frame", {
 			Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 136), BackgroundColor3 = WHITE,
 		}, c)
 		round(top, 14)
-		gradient(top, TIERS[index] or CARD)
+		gradient(top, TIERS[def.Tier] or CARD)
 		chairPreview(top, def.Id, w)
 		label(c, {
 			Position = UDim2.fromOffset(4, 146), Size = UDim2.new(1, -8, 0, 42), TextSize = 19, TextWrapped = true, Text = def.Name,
 		}, 2.8)
-		statBar(c, 190, "Speed", def.Speed, maxSpeed, PALETTE.green)
-		statBar(c, 222, "Coins", def.Coins, maxCoins, PALETTE.gold, "x" .. def.Coins)
+		statBar(c, 190, "Speed", def.Speed, maxOf[def.World][1], PALETTE.green)
+		statBar(c, 222, "Coins", def.Coins, maxOf[def.World][2], PALETTE.gold, "x" .. def.Coins)
 		local opens = def.Pass ~= "" and "Opens all zones" or def.Zone > 0 and { "Opens zone %d", def.Zone } or nil
 		if opens then
 			local tag = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.new(1, 0, 0, 22),
@@ -5614,16 +6926,17 @@ do
 	local buy = wide(108, PALETTE.green)
 	local replay = wide(174, PALETTE.blue)
 	local special = wide(240, PALETTE.purple)
-	-- кресло за Robux, которое открывает все зоны этого мира
-	local comet = nil
-	for _, def in ipairs(chairDefs) do
-		if def.Pass ~= "" and robuxByKey[def.Pass] then
-			comet = robuxByKey[def.Pass]
-		end
-	end
+	local comet = nil -- кресло за Robux, которое открывает все зоны этого мира
 
 	local function update()
-		local def = track.zoneChair(zoneNow)
+		local world = currentWorld()
+		comet = nil
+		for _, d in ipairs(chairDefs) do
+			if d.World == world and d.Pass ~= "" then
+				comet = robuxByKey[d.Pass]
+			end
+		end
+		local def = track.zoneChair(world, zoneNow)
 		if shown ~= def then
 			shown = def
 			if view then
@@ -5631,7 +6944,7 @@ do
 				perks:ClearAllChildren()
 			end
 			view = chairPreview(top, def.Id, w)
-			setGradient(topGradient, TIERS[def.Order] or CARD)
+			setGradient(topGradient, TIERS[def.Tier] or CARD)
 			perkRow(perks, def, 20, 34)
 		end
 		local coins = player:GetAttribute("Coins") or 0
@@ -5650,11 +6963,11 @@ do
 	end
 	w.update = update
 	buy.button.Activated:Connect(function()
-		local def = track.zoneChair(zoneNow)
+		local def = track.zoneChair(currentWorld(), zoneNow)
 		if (player:GetAttribute("Coins") or 0) >= def.Price then
 			net.ChairAction:FireServer("buy", def.Id)
 		else
-			openWindow(shopWindow)
+			track.openShop(currentWorld())
 		end
 	end)
 	replay.button.Activated:Connect(function()
@@ -5666,7 +6979,7 @@ do
 	end)
 	player.AttributeChanged:Connect(function(name)
 		if openedWindow ~= w or name ~= "Coins" and name ~= "OwnedChairs" then return end
-		if track.zoneOpen(zoneNow) then
+		if track.zoneOpen(currentWorld(), zoneNow) then
 			closeWindow()
 			showToast({ "Zone %d is open. Go!", zoneNow }, "good")
 		else
@@ -5679,35 +6992,43 @@ do
 	end
 end
 
--- Вкладки миров слева от заголовка магазина
+-- Вкладки миров слева от заголовка: и в магазине, и в «Моих креслах»
 local worldTabs = {}
 local updateShop
-for i, cfg in ipairs(sortedList("Worlds")) do
-	local hasChairs = false
-	for _, def in ipairs(chairDefs) do
-		hasChairs = hasChairs or def.World == i
-	end
-	local tab = pillButton(shopWindow.body.Parent, {
-		AnchorPoint = CENTER, Position = UDim2.new(0, 38 + (i - 1) * 46, 0, 4), Size = UDim2.fromOffset(41, 41), ZIndex = 4,
-	}, PALETTE.grey)
-	drawIcon(tab.button, cfg:GetAttribute("Icon") or "globe", 34, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3 })
-	if not hasChairs then
-		drawIcon(tab.button, "lock", 24, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.86, 0.86), ZIndex = 5 })
-	end
-	worldTabs[i] = tab
-	tab.button.Activated:Connect(function()
-		if hasChairs then
-			shopWorld = i
-			updateShop()
-		else
-			showToast({ "Chairs for «%s» arrive with that world", cfg:GetAttribute("DisplayName") or "" }, "bad")
+for _, w in ipairs({ shopWindow, chairsWindow }) do
+	for i, cfg in ipairs(sortedList("Worlds")) do
+		local tab = pillButton(w.body.Parent, {
+			AnchorPoint = CENTER, Position = UDim2.new(0, 38 + (i - 1) * 46, 0, 4), Size = UDim2.fromOffset(41, 41), ZIndex = 4,
+		}, PALETTE.grey)
+		drawIcon(tab.button, cfg:GetAttribute("Icon") or "globe", 34, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3 })
+		if not worlds[i] then
+			drawIcon(tab.button, "lock", 24, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.86, 0.86), ZIndex = 5 })
 		end
-	end)
+		table.insert(worldTabs, { gradient = tab.gradient, world = i })
+		tab.button.Activated:Connect(function()
+			if worlds[i] then
+				shopWorld = i
+				updateShop()
+			else
+				showToast({ "Chairs for «%s» arrive with that world", cfg:GetAttribute("DisplayName") or "" }, "bad")
+			end
+		end)
+	end
 end
+-- магазин открывается на креслах того мира, где игрок сейчас (или где он подошёл к витрине)
+local function openShop(world)
+	shopWorld = worlds[world] and world or currentWorld()
+	updateShop()
+	openWindow(shopWindow)
+end
+track.openShop = openShop
 
 function updateShop()
-	for i, tab in ipairs(worldTabs) do
-		setGradient(tab.gradient, i == shopWorld and PALETTE.gold or PALETTE.grey)
+	for _, tab in ipairs(worldTabs) do
+		setGradient(tab.gradient, tab.world == shopWorld and PALETTE.gold or PALETTE.grey)
+	end
+	for _, l in ipairs(legends) do
+		l.line.Visible = l.world == shopWorld
 	end
 	local owned = ownedSet()
 	local equipped = player:GetAttribute("EquippedChair")
@@ -5721,7 +7042,7 @@ function updateShop()
 		local isOwned = owned[id] == true
 		local robux = c.def.Pass ~= "" and robuxByKey[c.def.Pass] or nil
 		if c.onlyOwned then
-			c.card.Visible = isOwned
+			c.card.Visible = isOwned and c.def.World == shopWorld
 		else
 			c.card.Visible = c.def.World == shopWorld and (isOwned or c.def.Pass == "" or robux ~= nil)
 		end
@@ -5742,15 +7063,15 @@ function updateShop()
 			local affordable = coins >= c.def.Price
 			setText(b.text, fmt(c.def.Price))
 			setGradient(b.gradient, affordable and PALETTE.green or PALETTE.grey)
-			canBuySomething = canBuySomething or affordable
+			canBuySomething = canBuySomething or affordable and c.def.Rank > bestRank()
 		end
 	end
 	setBadge(shopUI, canBuySomething)
 
-	-- цель: самое дешёвое из ещё не купленных
+	-- цель: самое дешёвое из тех, что сильнее нынешнего лучшего
 	local goal = nil
 	for _, def in ipairs(chairDefs) do
-		if not owned[def.Id] and def.Pass == "" and (goal == nil or def.Price < goal.Price) then
+		if def.Rank > bestRank() and def.Pass == "" and (goal == nil or def.Price < goal.Price) then
 			goal = def
 		end
 	end
@@ -5784,27 +7105,30 @@ productRow.Position = UDim2.fromOffset(0, 190)
 
 for i, item in ipairs(robuxItems) do
 	local isPass = item.Kind == "pass"
-	local c, grad = card(isPass and passRow or productRow, i, isPass and 414 or 156, isPass and CARD_GOLD or CARD)
+	local small = robuxItems[3] ~= nil and robuxItems[3].Kind == "pass" -- карточек в ряду три: уже картинка и мельче буквы
+	local pictureW = small and 98 or 150
+	local c, grad = card(isPass and passRow or productRow, i, isPass and (small and 276 or 414) or 156, isPass and CARD_GOLD or CARD)
 	local buyProps, textSize
 	if isPass then
-		local picture = make("Frame", { Position = UDim2.fromOffset(10, 10), Size = UDim2.new(0, 150, 1, -20), BackgroundColor3 = WHITE }, c)
+		local picture = make("Frame", { Position = UDim2.fromOffset(10, 10), Size = UDim2.new(0, pictureW, 1, -20), BackgroundColor3 = WHITE }, c)
 		round(picture, 14)
 		if item.Chair ~= "" then
-			gradient(picture, TIERS[6])
+			gradient(picture, TIERS[chairById[item.Chair] and chairById[item.Chair].Tier or 6])
 			chairPreview(picture, item.Chair, donateWindow)
 		else
 			gradient(picture, { rgb(255, 250, 215), rgb(255, 225, 130) })
-			local icon = drawIcon(picture, "coin", 104, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.48) })
+			local icon = drawIcon(picture, "coin", small and 78 or 104, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.48) })
 			label(icon, {
 				AnchorPoint = CENTER, Position = UDim2.fromScale(0.78, 0.78), Size = UDim2.fromOffset(80, 50), Rotation = -8,
-				Font = FONT_NUM, TextSize = 58, TextColor3 = rgb(190, 255, 110), Text = X2_TEXT, ZIndex = 6,
+				Font = FONT_NUM, TextSize = small and 46 or 58, TextColor3 = rgb(190, 255, 110), Text = X2_TEXT, ZIndex = 6,
 			}, 5)
 		end
-		label(c, { Position = UDim2.fromOffset(168, 12), Size = UDim2.new(1, -178, 0, 30), TextSize = 25, Text = item.Name })
+		label(c, { Position = UDim2.fromOffset(pictureW + 16, 10), Size = UDim2.new(1, -pictureW - 22, 0, 30), TextSize = small and 17 or 25, Text = item.Name })
 		label(c, {
-			Position = UDim2.fromOffset(170, 42), Size = UDim2.new(1, -182, 0, 68), TextSize = 17, TextWrapped = true, TextColor3 = INK, Text = item.Text,
+			Position = UDim2.fromOffset(pictureW + 18, small and 38 or 42), Size = UDim2.new(1, -pictureW - 28, 0, small and 74 or 68),
+			TextSize = small and 13 or 17, TextWrapped = true, TextColor3 = INK, Text = item.Text,
 		}, 0)
-		buyProps = { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -14), Size = UDim2.new(1, -186, 0, 50) }
+		buyProps = { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -12), Size = UDim2.new(1, -pictureW - 34, 0, 48) }
 		textSize = 30
 	else
 		local icon = drawIcon(c, item.Coins > 0 and item.Key or "skip", 78, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 54) })
@@ -5814,7 +7138,7 @@ for i, item in ipairs(robuxItems) do
 				Font = FONT_NUM, TextSize = 36, TextColor3 = rgb(190, 255, 110), Text = "x" .. item.Skips, ZIndex = 6,
 			}, 4)
 		end
-		label(c, {
+		item.amount = label(c, {
 			Position = UDim2.fromOffset(4, 98), Size = UDim2.new(1, -8, 0, 32), Font = item.Coins > 0 and FONT_NUM or FONT, TextSize = item.Coins > 0 and 31 or 21,
 			Text = item.Coins > 0 and fmt(item.Coins) or item.Name,
 		})
@@ -5851,6 +7175,9 @@ local function updateDonate()
 		c.button.text.Font = owned and FONT or FONT_NUM
 		setText(c.button.text, owned and "Owned" or ("R$ " .. fmt(item.Price)))
 		setGradient(c.button.gradient, owned and PALETTE.gold or PALETTE.green)
+		if item.Coins > 0 then
+			setText(item.amount, fmt(packCoins(item.Coins)))
+		end
 		if item.Kind == "product" and item.Price > 0 then
 			local kind = item.Coins > 0 and "coins" or "skips"
 			local perRobux = (item.Coins > 0 and item.Coins or item.Skips) / item.Price
@@ -5896,12 +7223,11 @@ do
 		local c, grad = card(row, i, 104, CARD)
 		label(c, { Position = UDim2.fromOffset(0, 8), Size = UDim2.new(1, 0, 0, 24), TextSize = 21, Text = "Day " .. i })
 		drawIcon(c, rewardIcon(cfg), 64, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 76) })
-		label(c, {
-			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -4, 0, 46),
-			TextSize = 18, Text = rewardText(cfg),
+		local amount = label(c, {
+			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -4, 0, 46), TextSize = 18,
 		})
 		local done = drawIcon(c, "check", 58, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 14, 0, 88), Visible = false, ZIndex = 4 })
-		dailyCards[i] = { gradient = grad, done = done }
+		dailyCards[i] = { gradient = grad, done = done, cfg = cfg, amount = amount }
 	end
 end
 local dailyButton = pillButton(dailyWindow.body, {
@@ -5919,6 +7245,7 @@ local function updateDaily()
 	setBadge(dailyUI, ready)
 	dailyNumber.Text = tostring(math.clamp(ready and claimed + 1 or claimed, 1, 7))
 	for i, c in ipairs(dailyCards) do
+		setText(c.amount, rewardText(c.cfg))
 		c.done.Visible = i <= claimed
 		setGradient(c.gradient, i <= claimed and CARD_DONE or ((ready and i == claimed + 1) and CARD_GOLD or CARD))
 	end
@@ -5937,7 +7264,7 @@ do
 	for i, cfg in ipairs(sortedList("Gifts")) do
 		local c, grad = card(row, i, 124, CARD)
 		drawIcon(c, rewardIcon(cfg), 64, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 50) })
-		label(c, { Position = UDim2.fromOffset(4, 88), Size = UDim2.new(1, -8, 0, 46), TextSize = 21, Text = rewardText(cfg) })
+		local amount = label(c, { Position = UDim2.fromOffset(4, 88), Size = UDim2.new(1, -8, 0, 46), TextSize = 21 })
 		local b = pillButton(c, {
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -22, 0, 44),
 		}, PALETTE.grey, 20)
@@ -5945,7 +7272,7 @@ do
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -8, 0, 44), TextSize = 19, Text = "Claimed",
 		})
 		local done = drawIcon(c, "check", 58, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 14, 0, 62), Visible = false, ZIndex = 4 })
-		giftCards[i] = { seconds = cfg:GetAttribute("Seconds") or 0, gradient = grad, button = b, done = done, got = got }
+		giftCards[i] = { seconds = cfg:GetAttribute("Seconds") or 0, gradient = grad, button = b, done = done, got = got, cfg = cfg, amount = amount }
 		b.button.Activated:Connect(function()
 			if i == (player:GetAttribute("GiftClaimed") or 0) + 1 then
 				net.ClaimReward:FireServer("gift")
@@ -5969,6 +7296,7 @@ local function updateGifts()
 	if openedWindow ~= giftWindow then return end
 	for i, g in ipairs(giftCards) do
 		local isDone, isReady = i <= claimed, elapsed >= g.seconds
+		setText(g.amount, rewardText(g.cfg))
 		g.done.Visible = isDone
 		g.got.Visible = isDone
 		g.button.button.Visible = not isDone
@@ -5987,26 +7315,51 @@ local worldsWindow = makeWindow("Worlds", "globe", 812, 326, PALETTE.blue)
 do
 	local row = cardRow(worldsWindow, 250)
 	for i, cfg in ipairs(sortedList("Worlds")) do
-		local open = cfg:GetAttribute("Ready") == true
-		local c = card(row, i, 142, open and CARD_GOLD or CARD_OFF)
+		local c, grad = card(row, i, 142, CARD_OFF)
 		label(c, { Position = UDim2.fromOffset(0, 10), Size = UDim2.new(1, 0, 0, 20), TextSize = 20, Text = "World " .. i })
 		drawIcon(c, cfg:GetAttribute("Icon") or "globe", 88, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 90) })
 		label(c, { Position = UDim2.fromOffset(4, 146), Size = UDim2.new(1, -8, 0, 26), TextSize = 22, Text = cfg:GetAttribute("DisplayName") or "" })
 		local b = pillButton(c, {
-			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), Size = UDim2.new(1, -24, 0, 48),
-		}, open and PALETTE.green or PALETTE.grey, 23)
-		setText(b.text, open and "Play" or "Soon")
-		if not open then
-			drawIcon(c, "lock", 46, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 40, 0, 122), Rotation = 8, ZIndex = 4 })
-		end
+			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), Size = UDim2.new(1, -20, 0, 48),
+		}, PALETTE.grey, 23)
+		local lock = drawIcon(c, "lock", 46, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 40, 0, 122), Rotation = 8, ZIndex = 4 })
 		b.button.Activated:Connect(function()
-			if open then
+			if worlds[i] then
 				closeWindow()
-				net.EnterWorld:FireServer(i)
+				net.EnterWorld:FireServer(i) -- закрыт — сервер сам напишет, что нужно
 			else
 				showToast("This world is still being built", "bad")
 			end
 		end)
+		local function update()
+			local open = i <= (player:GetAttribute("WorldsOpen") or 1)
+			setGradient(grad, open and CARD_GOLD or CARD_OFF)
+			setGradient(b.gradient, open and PALETTE.green or worlds[i] and PALETTE.orange or PALETTE.grey)
+			setText(b.text, open and "Play" or worlds[i] and { "Finish World %d", i - 1 } or "Soon")
+			b.text.TextSize = (open or not worlds[i]) and 23 or 16
+			lock.Visible = not open
+		end
+		update()
+		player:GetAttributeChangedSignal("WorldsOpen"):Connect(update)
+	end
+	-- двери в лобби: у открытого мира нет замка и сквозь дверь можно проехать
+	for _, door in ipairs(lobby:GetDescendants()) do
+		local world = door:GetAttribute("World")
+		if door:IsA("Model") and world and worlds[world] and door:FindFirstChild("Lock") then
+			local function update()
+				local open = world <= (player:GetAttribute("WorldsOpen") or 1)
+				for _, p in ipairs(door:GetDescendants()) do
+					if p:IsA("BasePart") and p.Parent.Name == "Lock" then
+						p.Transparency = open and 1 or 0
+					elseif p.Name == "Portal" or p.Name == "PortalTop" then
+						p.CanCollide = not open
+						p.Transparency = open and 0.35 or 0.12
+					end
+				end
+			end
+			update()
+			player:GetAttributeChangedSignal("WorldsOpen"):Connect(update)
+		end
 	end
 end
 
@@ -6059,14 +7412,16 @@ local musicToggle = settingToggle(1, "Music", "music", true, function() end)
 local rollToggle = settingToggle(2, "Rolling sound", "chair", true, function() end)
 
 -- Список игроков Roblox стоит в том же углу, что и значки, поэтому сначала он спрятан
-local playersToggle
-local function showPlayerList(on)
-	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, on)
-	rightCluster.Position = UDim2.new(1, on and -330 or -12, 0, 10)
-	playersToggle.set(on)
+do
+	local playersToggle
+	local function showPlayerList(on)
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, on)
+		rightCluster.Position = UDim2.new(1, on and -330 or -12, 0, 10)
+		playersToggle.set(on)
+	end
+	playersToggle = settingToggle(3, "Player list", "players", false, showPlayerList)
+	showPlayerList(false)
 end
-playersToggle = settingToggle(3, "Player list", "players", false, showPlayerList)
-showPlayerList(false)
 
 -- Язык: на кнопке выбранный, нажатие переключает на другой. Выбор запоминается
 do
@@ -6092,12 +7447,17 @@ for _, link in ipairs({
 	{ donateUI, donateWindow }, { x2UI, donateWindow },
 }) do
 	link[1].button.Activated:Connect(function()
+		if link[2] == shopWindow then
+			shopWorld = currentWorld()
+			updateShop()
+		elseif link[2] == chairsWindow then
+			shopWorld = myChair().World
+			updateShop()
+		end
 		toggleWindow(link[2])
 	end)
 end
-net.OpenShop.OnClientEvent:Connect(function()
-	openWindow(shopWindow)
-end)
+net.OpenShop.OnClientEvent:Connect(openShop)
 lobbyUI.button.Activated:Connect(function()
 	net.GoLobby:FireServer()
 end)
@@ -6105,28 +7465,35 @@ plusButton.Activated:Connect(function()
 	openWindow(donateWindow)
 end)
 goalButton.Activated:Connect(function()
-	openWindow(shopWindow)
+	for _, def in ipairs(chairDefs) do -- открываем на том мире, где продаётся следующее кресло
+		if def.Rank > bestRank() and def.Pass == "" then
+			return openShop(def.World)
+		end
+	end
+	openShop()
 end)
 
 -- Пропуск: первое нажатие спрашивает, второе тратит. Если пропусков нет, предлагаем купить
-local skipAskedAt = -10
-skipUI.button.Activated:Connect(function()
-	if (player:GetAttribute("Skips") or 0) > 0 then
-		if os.clock() - skipAskedAt < 4 then
-			skipAskedAt = -10
-			net.SkipStage:FireServer()
+do
+	local skipAskedAt = -10
+	skipUI.button.Activated:Connect(function()
+		if (player:GetAttribute("Skips") or 0) > 0 then
+			if os.clock() - skipAskedAt < 4 then
+				skipAskedAt = -10
+				net.SkipStage:FireServer()
+			else
+				skipAskedAt = os.clock()
+				showToast("Press again to skip this stage", "good")
+			end
+		elseif robuxByKey.skip1 and not robuxByKey.skip1.Test and currentStage() < worlds[currentWorld()].total - 1 then
+			buyRobux(robuxByKey.skip1)
+		elseif robuxByKey.skip1 then
+			openWindow(donateWindow)
 		else
-			skipAskedAt = os.clock()
-			showToast("Press again to skip this stage", "good")
+			showToast("No skips left. Look for them in gifts!", "bad")
 		end
-	elseif robuxByKey.skip1 and not robuxByKey.skip1.Test and currentStage() < TOTAL - 1 then
-		buyRobux(robuxByKey.skip1)
-	elseif robuxByKey.skip1 then
-		openWindow(donateWindow)
-	else
-		showToast("No skips left. Look for them in gifts!", "bad")
-	end
-end)
+	end)
+end
 
 player.AttributeChanged:Connect(function()
 	updateShop()
@@ -6168,7 +7535,9 @@ do
 		end)
 	end
 	local function watchSign(o)
-		if o:IsA("TextLabel") then
+		if signs[o] then
+			return -- трасса мира вернулась на место, эти таблички уже знакомы
+		elseif o:IsA("TextLabel") then
 			signs[o] = {}
 			watchText(o, "Text")
 		elseif o:IsA("ProximityPrompt") then
@@ -6203,64 +7572,74 @@ do
 	end
 	Workspace.DescendantAdded:Connect(watchSign)
 	Workspace.DescendantRemoving:Connect(function(o)
-		signs[o] = nil
+		if signs[o] then
+			task.defer(function() -- спрятанная трасса другого мира остаётся в игре, её таблички не забываем
+				if not o:IsDescendantOf(game) then
+					signs[o] = nil
+				end
+			end)
+		end
 	end)
 end
 
 ----------------------------------------------------------------
 -- Обновление надписей каждый кадр
 ----------------------------------------------------------------
-local shownStage, shownBest = nil, nil
-local slowTimer = 0
-RunService.Heartbeat:Connect(function(dt)
-	local stage = currentStage()
-	local inLobby = currentLocation() == 0
-	local pct = TOTAL > 0 and math.clamp(stage / TOTAL, 0, 1) or 0
-	if stage ~= shownStage then
-		-- полоса плавно доезжает до нового значения, флаг подпрыгивает
-		progressFill.Visible = pct > 0
-		tween(progressFill, { Size = UDim2.fromScale(pct, 1) }, shownStage and 0.6 or 0)
-		if shownStage and stage > shownStage then
-			pop(finishFlagScale)
+do
+	local shownStage, shownBest = nil, nil
+	local slowTimer = 0
+	RunService.Heartbeat:Connect(function(dt)
+		local stage = currentStage()
+		local inLobby = currentLocation() == 0
+		local world = currentWorld()
+		local total = worlds[world].total
+		local pct = math.clamp(stage / total, 0, 1)
+		if stage + world * 1000 ~= shownStage then
+			-- полоса плавно доезжает до нового значения, флаг подпрыгивает
+			progressFill.Visible = pct > 0
+			tween(progressFill, { Size = UDim2.fromScale(pct, 1) }, shownStage and 0.6 or 0)
+			if shownStage and stage + world * 1000 > shownStage then
+				pop(finishFlagScale)
+			end
+			shownStage = stage + world * 1000
+			local zone = math.min(math.ceil(total / ZONE_LENGTH), stage // ZONE_LENGTH + 1)
+			setText(progressText, { "Zone %d  ·  Stage %d of %d", zone, stage, total })
 		end
-		shownStage = stage
-		local zone = math.min(math.ceil(TOTAL / ZONE_LENGTH), stage // ZONE_LENGTH + 1)
-		setText(progressText, { "Zone %d  ·  Stage %d of %d", zone, stage, TOTAL })
-	end
-	checkpointUI.button.Visible = not inLobby
-	lobbyUI.button.Visible = not inLobby
-	skipUI.button.Visible = not inLobby
-	local skips = player:GetAttribute("Skips") or 0
-	skipCount.Text = (skips == 0 and robuxByKey.skip1) and "+" or tostring(skips)
+		checkpointUI.button.Visible = not inLobby
+		lobbyUI.button.Visible = not inLobby
+		skipUI.button.Visible = not inLobby
+		local skips = player:GetAttribute("Skips") or 0
+		skipCount.Text = (skips == 0 and robuxByKey.skip1) and "+" or tostring(skips)
 
-	-- секундомер виден только на трассе
-	local started = player:GetAttribute("RunStart")
-	timerWatch.Visible = not inLobby
-	timerLabel.Visible = not inLobby
-	if started then
-		timerLabel.Text = formatTime(math.max(0, Workspace:GetServerTimeNow() - started))
-	else
-		timerLabel.Text = stage == 0 and "0:00.00" or "-:--"
-	end
-	local best = player:GetAttribute("BestTime") or 0
-	bestLabel.Visible = not (inLobby and touch) -- на телефоне в лобби надпись висела бы посреди экрана
-	if best ~= shownBest then
-		shownBest = best
-		setText(bestLabel, best > 0 and { "Best  %s", formatTime(best) } or "No record yet")
-	end
-
-	updateCoins()
-	updateCups()
-
-	slowTimer += dt
-	if slowTimer > 0.25 then
-		slowTimer = 0
-		updateGifts()
-		if openedWindow == dailyWindow then
-			updateDaily()
+		-- секундомер виден только на трассе
+		local started = player:GetAttribute("RunStart")
+		timerWatch.Visible = not inLobby
+		timerLabel.Visible = not inLobby
+		if started then
+			timerLabel.Text = formatTime(math.max(0, Workspace:GetServerTimeNow() - started))
+		else
+			timerLabel.Text = stage == 0 and "0:00.00" or "-:--"
 		end
-	end
-end)
+		local best = player:GetAttribute("BestTime") or 0
+		bestLabel.Visible = not (inLobby and touch) -- на телефоне в лобби надпись висела бы посреди экрана
+		if best ~= shownBest then
+			shownBest = best
+			setText(bestLabel, best > 0 and { "Best  %s", formatTime(best) } or "No record yet")
+		end
+
+		updateCoins()
+		updateCups()
+
+		slowTimer += dt
+		if slowTimer > 0.25 then
+			slowTimer = 0
+			updateGifts()
+			if openedWindow == dailyWindow then
+				updateDaily()
+			end
+		end
+	end)
+end
 
 local floorOffset = 3 -- от центра персонажа до пола
 
@@ -6272,10 +7651,10 @@ local floorOffset = 3 -- от центра персонажа до пола
 do
 	local RANGE = 520 -- двигаем только то, что ближе к камере: трасса длинная, телефону так легче
 	local WARN_COLOR = rgb(255, 90, 90)
-	local movers = {}
+	local moversOf = {} -- [мир] = { всё, что движется на его трассе }
 	local LISTS = { Bouncer = track.bouncers, Cannon = track.cannons, Boost = track.boosts, Vent = track.vents, Charger = track.chargers }
 
-	local function register(p)
+	local function register(p, world)
 		if not p:IsA("BasePart") then return end
 		local kind = p:GetAttribute("Kind")
 		if not kind then return end
@@ -6309,14 +7688,31 @@ do
 			addRider(child)
 		end
 		p.ChildAdded:Connect(addRider)
-		table.insert(LISTS[kind] or movers, m)
+		m.world = world
+		table.insert(LISTS[kind] or moversOf[world], m)
 	end
-	for _, folder in ipairs({ hazardsFolder, moversFolder }) do
-		for _, p in ipairs(folder:GetDescendants()) do
-			register(p)
+	for world, w in ipairs(worlds) do
+		moversOf[world] = {}
+		for _, folder in ipairs({ w.hazards, w.movers }) do
+			for _, p in ipairs(folder:GetDescendants()) do
+				register(p, world)
+			end
 		end
-		folder.DescendantAdded:Connect(register)
 	end
+
+	-- На экране только та трасса, где игрок: остальные лежат в ReplicatedStorage и не нагружают телефон.
+	-- Прячется только у этого игрока, у других всё на месте. В лобби за дверями видна трасса Мира 1
+	local function showWorld()
+		local shown = worlds[currentLocation()] or worlds[1]
+		for _, w in ipairs(worlds) do
+			local parent = w == shown and Workspace or ReplicatedStorage
+			if w.folder.Parent ~= parent then
+				w.folder.Parent = parent
+			end
+		end
+	end
+	showWorld()
+	player:GetAttributeChangedSignal("Location"):Connect(showWorld)
 
 	local function place(m, cf)
 		m.part.CFrame = cf
@@ -6350,29 +7746,22 @@ do
 
 	-- Открыта ли игроку зона: есть нужное кресло или любое сильнее
 	local zoneChairs = {}
-	for i, cfg in ipairs(sortedList("Zones")) do
-		zoneChairs[i] = chairById[cfg:GetAttribute("Chair") or ""] or chairDefs[1]
+	for _, cfg in ipairs(sortedList("Zones")) do
+		zoneChairs[cfg:GetAttribute("World") .. "/" .. cfg:GetAttribute("Zone")] = chairById[cfg:GetAttribute("Chair") or ""]
 	end
-	function track.zoneChair(zone)
-		return zoneChairs[zone] or chairDefs[1]
+	function track.zoneChair(world, zone)
+		return zoneChairs[world .. "/" .. zone] or chairDefs[1]
 	end
-	local best, bestOf = 0, nil -- номер сильнейшего кресла игрока и для какого списка он посчитан
-	function track.zoneOpen(zone)
-		local list = player:GetAttribute("OwnedChairs")
-		if list ~= bestOf then
-			best, bestOf = 0, list
-			for id in pairs(ownedSet()) do
-				best = math.max(best, chairById[id] and chairById[id].Order or 0)
-			end
-		end
-		return best >= track.zoneChair(zone).Order
+	function track.zoneOpen(world, zone)
+		return bestRank() >= track.zoneChair(world, zone).Rank
 	end
 
 	-- всё, что запустил сам игрок, возвращается в начало: после падения и на новом этапе
 	function track.reset()
-		for _, m in ipairs(movers) do
+		for _, m in ipairs(moversOf[currentWorld()]) do
 			m.startedAt = nil
 			m.touchedAt = nil
+			m.brokenAt = nil
 		end
 	end
 
@@ -6528,7 +7917,7 @@ do
 	end
 	-- Ворота зоны: уходят под землю, когда у игрока есть нужное кресло
 	function MOVE.ZoneDoor(m, _, _, _, me, dt)
-		local isOpen = track.zoneOpen(m.zone)
+		local isOpen = track.zoneOpen(m.world, m.zone)
 		m.part.CanCollide = not isOpen
 		if m.part.Name ~= "ZoneDoor" then return end
 		m.k = math.clamp(m.k + (isOpen and 1.6 or -3) * dt, 0, 1)
@@ -6543,26 +7932,168 @@ do
 		end
 	end
 
+	-- ЛОВУШКИ МИРА 2
+	-- Шкафчик или перчатка: прячется сбоку, дрожит, вылетает на дорогу и уезжает обратно
+	function MOVE.Piston(m, _, clock, u)
+		local out, shake = 0, 0
+		if u >= 0.38 and u < 0.52 then
+			shake = math.sin(clock * 60) * 0.25
+		elseif u >= 0.52 and u < 0.6 then
+			out = (u - 0.52) / 0.08
+		elseif u >= 0.6 and u < 0.78 then
+			out = 1
+		elseif u >= 0.78 and u < 0.95 then
+			out = 1 - (u - 0.78) / 0.17
+		end
+		place(m, m.base + m.side * (m.forward * m.dist * out + shake))
+	end
+	-- Мяч скачет навстречу; в начале и в конце пути полупрозрачный и не опасный
+	function MOVE.Bounce(m, _, _, u)
+		local active = u > 0.04 and u < 0.96
+		track.off[m.part] = not active
+		if m.gone == active then
+			m.gone = not active
+			fade(m, active and 0 or 0.7)
+		elseif m.gone == nil then
+			m.gone = not active
+		end
+		local path = m.dist * u
+		local height = m.amp * math.abs(math.sin(math.pi * m.rise * u))
+		place(m, (m.base - m.ahead * path + Vector3.new(0, height, 0)) * CFrame.Angles(0, 0, path / 4))
+	end
+	-- Сова: зелёный — едь, жёлтый — готовься, красный — замри. Фонари, глаза и невидимая зона живут по одним часам
+	function MOVE.Watcher(m, _, _, u, me)
+		local state = u < m.onFrac and 1 or u < m.onFrac + m.hold and 2 or 3
+		if m.part.Name ~= "WatchZone" then
+			if m.shown ~= state then
+				m.shown = state
+				m.part.Color = state == 1 and rgb(80, 230, 110) or state == 2 and rgb(255, 215, 60) or rgb(255, 55, 65)
+			end
+			return
+		end
+		local inside = me and math.abs(me.x) < m.half.X and math.abs(me.z) < m.half.Z
+		if inside and state ~= m.shown then
+			track.beep(state)
+		end
+		m.shown = inside and state or nil
+		-- у красного есть треть секунды форы: кресло не останавливается мгновенно
+		if inside and state == 3 and (u - m.onFrac - m.hold) * m.period > 0.35 and me.speed > 5 then
+			track.hit()
+		end
+	end
+	-- Танцпол: горит один цвет, потом остальные плитки проваливаются
+	local DANCE = { 1, 3, 2, 4, 1, 4, 2, 3, 1, 2, 4, 3 }
+	function MOVE.Disco(m, now, _, u)
+		local safe = DANCE[math.floor(now / m.period) % #DANCE + 1] == m.zone
+		local here = safe or u < m.onFrac
+		m.part.CanCollide = here
+		m.part.Material = safe and Enum.Material.Neon or Enum.Material.SmoothPlastic
+		local hidden = here and (not safe and (m.onFrac - u) * m.period < 0.6 and math.floor(now * 10) % 2 == 0 and 0.45 or 0) or 0.9
+		if hidden ~= m.hidden then
+			m.hidden = hidden
+			fade(m, hidden)
+		end
+	end
+	-- Пузырь поднимается с пола до самого верха и лопается
+	function MOVE.Bubble(m, _, _, u)
+		local alive = u < m.onFrac
+		local k = math.min(1, u / m.onFrac)
+		m.part.CanCollide = alive
+		if alive ~= m.alive then
+			m.alive = alive
+			fade(m, alive and 0 or 1)
+		end
+		place(m, m.base + Vector3.new(0, m.rise * k, 0))
+	end
+	-- Страница: лежит, дрожит и переворачивается
+	function MOVE.Flip(m, _, clock, u)
+		local flat = u < m.onFrac
+		m.part.CanCollide = flat
+		local angle = 0
+		if not flat then
+			local k = (u - m.onFrac) / (1 - m.onFrac)
+			angle = 2 * math.pi * k * k * (3 - 2 * k)
+		elseif (m.onFrac - u) * m.period < 0.5 then
+			angle = math.sin(clock * 40) * 0.02
+		end
+		place(m, m.base * CFrame.Angles(0, 0, angle))
+	end
+	-- Автобус: трогается, когда игрок сел на крышу, и везёт его до другого берега
+	function MOVE.Ride(m, _, clock, _, me)
+		local t = m.startedAt and clock - m.startedAt or 0
+		local path = math.clamp((t - 0.7) * m.speed, 0, m.dist)
+		local on = false
+		if me then
+			local x = me.x - path
+			on = math.abs(x) < m.half.X + 1 and math.abs(me.z) < m.half.Z + 1 and me.y > m.half.Y - 1.5 and me.y < 45
+			if on and me.grounded and not m.startedAt then
+				m.startedAt = clock
+			elseif m.startedAt and not on and path > 12 and me.x < m.half.X + 4 then
+				m.startedAt = nil -- уехал без игрока: возвращается
+				path = 0
+			end
+		end
+		local moving = m.startedAt ~= nil and path > 0 and path < m.dist
+		local velocity = moving and m.ahead * m.speed or Vector3.zero
+		place(m, m.base + m.ahead * path)
+		m.part.AssemblyLinearVelocity = velocity
+		-- в прыжке автобус продолжает везти игрока: раздел УМЕНИЯ сдвигает его вместе с крышей
+		if on and m.startedAt then
+			track.ride = { velocity = velocity, untilTime = clock + 0.1 }
+		end
+	end
+	-- Стена из книг: рывок тараном разбивает её, книги разлетаются
+	local function scatter(m, t) -- t — сколько секунд назад разбили
+		for i, r in ipairs(m.riders) do
+			local spread = Vector3.new(22 + i * 7 % 26, 10 + i * 5 % 17, (i * 13 % 37) - 18)
+			local offset = m.ahead * (spread.X * t) + m.side * (spread.Z * t) + Vector3.new(0, spread.Y * t - 40 * t * t, 0)
+			r.part.CFrame = (m.base * r.offset + offset) * CFrame.Angles(t * (i % 5 - 2) * 3, t * 2, t * (i % 3 - 1) * 4)
+			r.part.Transparency = r.clear + (1 - r.clear) * math.clamp(t / 0.9, 0, 1)
+		end
+	end
+	function MOVE.Ram(m, _, clock, _, me)
+		if me and not m.brokenAt and me.x > -7 and me.x < 5 then
+			if track.ramming and track.ramming() then
+				m.brokenAt = clock
+				if #m.riders > 0 then
+					track.smash(m.base.Position)
+				end
+			elseif #m.riders > 0 and me.x > -4 and clock - (track.ramHintAt or -9) > 5 then
+				track.ramHintAt = clock
+				showToast(touch and "Dash into the books: tap the lightning bolt!" or "Dash into the books: press Q!", "good")
+			end
+		end
+		m.part.CanCollide = m.brokenAt == nil
+		if m.brokenAt then
+			m.whole = false
+			if clock - m.brokenAt < 1.1 then
+				scatter(m, clock - m.brokenAt)
+			end
+		elseif m.whole == false then
+			m.whole = true
+			place(m, m.base)
+			fade(m, 0)
+		end
+	end
+
 	-- Монетки: крутятся на ближайших этапах, подбираются сами
-	local coins = {} -- [этап] = { монетки }
+	local coinsOf = {} -- [мир][этап] = { монетки }
 	local coinSound = Instance.new("Sound")
 	coinSound.Name = "CoinSound"
 	coinSound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
 	coinSound.Volume = 0.35
 	coinSound.Parent = SoundService
 	local coinStreak, coinAt = 0, 0
-	local function registerCoin(p)
-		local stage = p:GetAttribute("Stage")
-		if not stage then return end
-		coins[stage] = coins[stage] or {}
-		table.insert(coins[stage], { part = p, base = p.CFrame, index = p:GetAttribute("Index") or 0, taken = false })
-	end
-	do
-		local folder = course:WaitForChild("Coins")
-		for _, p in ipairs(folder:GetChildren()) do
-			registerCoin(p)
+	for world, w in ipairs(worlds) do
+		local coins = {}
+		coinsOf[world] = coins
+		for _, p in ipairs(w.coins:GetChildren()) do
+			local stage = p:GetAttribute("Stage")
+			if stage then
+				coins[stage] = coins[stage] or {}
+				table.insert(coins[stage], { part = p, base = p.CFrame, index = p:GetAttribute("Index") or 0, taken = false })
+			end
 		end
-		folder.ChildAdded:Connect(registerCoin)
 	end
 	local function showCoin(coin, visible)
 		coin.part.Transparency = visible and 0 or 1
@@ -6572,11 +8103,22 @@ do
 			end
 		end
 	end
+	local function putCoin(coin, cf)
+		coin.part.CFrame = cf
+		for _, inner in ipairs(coin.part:GetChildren()) do
+			if inner:IsA("BasePart") then
+				inner.CFrame = cf
+			end
+		end
+	end
 	local coinStage = nil
+	local flying = {} -- монетки, которые магнит тянет к игроку
 	local function updateCoins3D(clock, stage, position)
-		if stage ~= coinStage then
+		local coins = coinsOf[currentWorld()]
+		if stage + currentWorld() * 1000 ~= coinStage then
 			-- на новом этапе монетки лежат заново, а позади их уже нет
-			coinStage = stage
+			coinStage = stage + currentWorld() * 1000
+			table.clear(flying)
 			for s, list in pairs(coins) do
 				for _, coin in ipairs(list) do
 					coin.taken = false
@@ -6588,15 +8130,15 @@ do
 			for _, coin in ipairs(coins[s] or {}) do
 				if not coin.taken then
 					local cf = CFrame.new(coin.base.Position + Vector3.new(0, math.sin(clock * 2.5 + coin.index) * 0.3, 0)) * CFrame.Angles(0, clock * 3 + coin.index * 0.5, 0)
-					coin.part.CFrame = cf
-					for _, inner in ipairs(coin.part:GetChildren()) do
-						if inner:IsA("BasePart") then
-							inner.CFrame = cf
-						end
-					end
-					if s == stage + 1 and position and (coin.base.Position - position).Magnitude < 5.5 then
+					putCoin(coin, cf)
+					local distance = s == stage + 1 and position and (coin.base.Position - position).Magnitude or math.huge
+					if distance < (myChair().Magnet and 19 or 5.5) then
 						coin.taken = true
-						showCoin(coin, false)
+						if distance > 7 then
+							table.insert(flying, { coin = coin, at = clock })
+						else
+							showCoin(coin, false)
+						end
 						net.TakeCoin:FireServer(s, coin.index)
 						coinStreak = clock - coinAt < 1.2 and math.min(coinStreak + 1, 8) or 0
 						coinAt = clock
@@ -6604,6 +8146,16 @@ do
 						coinSound:Play()
 					end
 				end
+			end
+		end
+		for i = #flying, 1, -1 do
+			local f = flying[i]
+			local k = (clock - f.at) / 0.28
+			if k >= 1 or not position then
+				showCoin(f.coin, false)
+				table.remove(flying, i)
+			else
+				putCoin(f.coin, CFrame.new(f.coin.base.Position:Lerp(position, k * k)) * CFrame.Angles(0, clock * 12, 0))
 			end
 		end
 	end
@@ -6621,13 +8173,14 @@ do
 			track.reset()
 		end
 		local grounded = hum ~= nil and hum.FloorMaterial ~= Enum.Material.Air
-		for _, m in ipairs(movers) do
+		local speed = hrp and (hrp.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude or 0
+		for _, m in ipairs(moversOf[currentWorld()]) do
 			local away = m.base.Position - eye
 			if away.X * away.X + away.Z * away.Z < RANGE * RANGE then
 				local me = nil
 				if position and m.stage == stage + 1 or position and m.kind == "ZoneDoor" and m.stage == stage then
 					local d = position - m.base.Position
-					me = { x = d:Dot(m.ahead), z = d:Dot(m.side), y = d.Y - floorOffset, grounded = grounded }
+					me = { x = d:Dot(m.ahead), z = d:Dot(m.side), y = d.Y - floorOffset, grounded = grounded, speed = speed }
 				end
 				MOVE[m.kind](m, now, clock, (now / m.period + m.phase) % 1, me, dt)
 			end
@@ -6654,7 +8207,13 @@ end
 local onShieldHit = nil       -- что показать, когда щит сработал (задаётся в разделе УМЕНИЯ)
 local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Include
-overlap.FilterDescendantsInstances = { hazardsFolder }
+do
+	local list = {}
+	for _, w in ipairs(worlds) do
+		table.insert(list, w.hazards)
+	end
+	overlap.FilterDescendantsInstances = list
+end
 
 local function flash()
 	flashFrame.Visible = true
@@ -6722,6 +8281,23 @@ end
 
 checkpointButton.Activated:Connect(respawn)
 
+-- Игрока задело: щит тратит заряд, без щита — назад на чекпоинт
+function track.hit()
+	if respawning or os.clock() < shield.safeUntil then return end
+	if shield.left() <= 0 then
+		respawn()
+		return
+	end
+	if shield.spent == 0 then
+		shield.backAt = os.clock() + myChair().ShieldCooldown
+	end
+	shield.spent += 1
+	shield.safeUntil = os.clock() + shield.hold
+	if onShieldHit then
+		onShieldHit()
+	end
+end
+
 RunService.Heartbeat:Connect(function()
 	if respawning then return end
 	local char = player.Character
@@ -6739,18 +8315,7 @@ RunService.Heartbeat:Connect(function()
 	if hitbox and hitbox.Parent and os.clock() > shield.safeUntil then
 		for _, p in ipairs(Workspace:GetPartsInPart(hitbox, overlap)) do
 			if not track.off[p] then
-				if shield.left() > 0 then
-					if shield.spent == 0 then
-						shield.backAt = os.clock() + myChair().ShieldCooldown
-					end
-					shield.spent += 1
-					shield.safeUntil = os.clock() + shield.hold
-					if onShieldHit then
-						onShieldHit()
-					end
-				else
-					respawn()
-				end
+				track.hit()
 				return
 			end
 		end
@@ -6895,8 +8460,8 @@ do
 		end)
 	end
 
-	-- ДВОЙНОЙ ПРЫЖОК: новое нажатие прыжка в воздухе
-	local usedDoubleJump = false
+	-- ПРЫЖКИ В ВОЗДУХЕ: новое нажатие прыжка. У двойного прыжка один такой, у тройного два
+	local airJumps = 0 -- сколько уже потрачено
 	local airSince = 0
 	local lastPush = 0 -- когда последний раз подбросило
 	local pushPower = 0
@@ -6908,12 +8473,13 @@ do
 	end
 	local function tryDoubleJump()
 		local hum, hrp = body()
-		if not hum or not myChair().DoubleJump or usedDoubleJump then return end
+		local def = myChair()
+		if not hum or airJumps >= (def.Triple and 2 or def.DoubleJump and 1 or 0) then return end
 		if hum.FloorMaterial ~= Enum.Material.Air or os.clock() - airSince < 0.12 then return end
-		usedDoubleJump = true
+		airJumps += 1
 		push(hum, hrp, hum.JumpPower, Enum.HumanoidStateType.Jumping)
-		ringEffect(hrp, rgb(150, 255, 170))
-		playSound(1.5)
+		ringEffect(hrp, airJumps == 2 and rgb(255, 190, 80) or rgb(150, 255, 170))
+		playSound(1.2 + airJumps * 0.3)
 	end
 
 	-- ПОЛЁТ из пушки или от двери: скорость вперёд держим сами, чтобы долетел, даже если ничего не нажимать
@@ -6922,7 +8488,7 @@ do
 		push(hum, hrp, velocity.Y, Enum.HumanoidStateType.Freefall)
 		flight.velocity = Vector3.new(velocity.X, 0, velocity.Z)
 		flight.startedAt, flight.untilTime = os.clock(), os.clock() + seconds
-		usedDoubleJump = false
+		airJumps = 0
 	end
 	function track.bump(dir)
 		local hum, hrp = body()
@@ -6954,6 +8520,32 @@ do
 	end
 	dashUI.button.Activated:Connect(tryDash)
 
+	-- ТАРАН: рывок ещё чуть-чуть «помнит» себя, чтобы стена сломалась, даже если в неё уже упёрлись
+	function track.ramming()
+		return myChair().Ram and os.clock() < dashUntil + 0.1
+	end
+	function track.smash()
+		local _, hrp = body()
+		if hrp then
+			ringEffect(hrp, rgb(255, 235, 120))
+			playSound(0.35)
+		end
+	end
+	function track.beep(state) -- сова сменила цвет: 1 зелёный, 2 жёлтый, 3 красный
+		playSound(state == 1 and 1.9 or state == 2 and 1.3 or 0.6)
+	end
+
+	-- ПЛАНИРОВАНИЕ: пока прыжок зажат, кресло падает медленно
+	local glide = {
+		fall = 13,    -- быстрее этого не падаем
+		held = false, -- палец на кнопке прыжка (телефон)
+		on = false,
+	}
+	function glide.wanted()
+		return glide.held or UserInputService:IsKeyDown(Enum.KeyCode.Space)
+			or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA)
+	end
+
 	UserInputService.InputBegan:Connect(function(input)
 		if UserInputService:GetFocusedTextBox() then return end -- игрок пишет в чат
 		if input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonX then
@@ -6969,8 +8561,12 @@ do
 			if o.Name == "JumpButton" and o:IsA("GuiObject") then
 				o.InputBegan:Connect(function(input)
 					if input.UserInputType == Enum.UserInputType.Touch then
+						glide.held = true
 						tryDoubleJump()
 					end
+				end)
+				o.InputEnded:Connect(function()
+					glide.held = false
 				end)
 			end
 		end
@@ -6999,9 +8595,12 @@ do
 	local function onEquip()
 		local def = myChair()
 		local hints = {
-			{ def.DoubleJump, "Double jump: press jump again in the air" },
-			{ def.Dash, touch and "Dash: tap the lightning bolt" or "Dash: press Q" },
+			{ def.DoubleJump and not def.Triple, "Double jump: press jump again in the air" },
+			{ def.Dash and def.World == 1, touch and "Dash: tap the lightning bolt" or "Dash: press Q" },
 			{ def.Shield > 0, { "The shield blocks a hit and recharges in %d seconds", def.ShieldCooldown } },
+			{ def.Ram and def.World > 1, touch and "Your dash breaks book walls: tap the lightning bolt" or "Your dash breaks book walls: press Q" },
+			{ def.Glide, "Hold jump in the air to glide" },
+			{ def.Triple, "Triple jump: you can jump twice more in the air" },
 		}
 		task.spawn(function()
 			for i, hint in ipairs(hints) do
@@ -7043,7 +8642,7 @@ do
 		if hum.FloorMaterial ~= Enum.Material.Air then
 			airSince = now
 			if now - lastPush > 0.2 then
-				usedDoubleJump = false
+				airJumps = 0
 			end
 		end
 		local v = hrp.AssemblyLinearVelocity
@@ -7069,7 +8668,7 @@ do
 			for _, m in ipairs(track.bouncers) do
 				if over(m) then
 					push(hum, hrp, m.power, Enum.HumanoidStateType.Freefall)
-					usedDoubleJump = false
+					airJumps = 0
 					ringEffect(hrp, m.color)
 					playSound(1.15)
 					break
@@ -7102,6 +8701,29 @@ do
 				playSound(1.7)
 				pop(shieldUI.scale)
 			end
+		end
+		-- планируем: падаем не быстрее glide.fall
+		if hum.FloorMaterial ~= Enum.Material.Air then
+			glide.on = false
+		elseif def.Glide and v.Y < -glide.fall and glide.wanted() then
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, -glide.fall, v.Z)
+			if not glide.on then
+				glide.on = true
+				ringEffect(hrp, WHITE)
+				playSound(1.8)
+			end
+		end
+		-- прыгнул на едущем автобусе: летим вместе с ним, крыша не уезжает из-под колёс
+		local ride = track.ride
+		if ride and now < ride.untilTime and hum.FloorMaterial == Enum.Material.Air then
+			local along = hrp.AssemblyLinearVelocity
+			if not track.rideAir and along:Dot(ride.velocity) > ride.velocity:Dot(ride.velocity) * 0.8 then
+				hrp.AssemblyLinearVelocity = along - ride.velocity -- скорость автобуса добавим сами
+			end
+			track.rideAir = true
+			hrp.CFrame += ride.velocity * dt
+		else
+			track.rideAir = false
 		end
 		-- вентиляторы держат в воздухе у верхнего края потока
 		for _, m in ipairs(track.vents) do
@@ -7344,21 +8966,31 @@ end)
 ----------------------------------------------------------------
 do
 	local Lighting = game:GetService("Lighting")
-	local LOOKS = { -- время, яркость, свет в тени, цвет дымки, оттенок
-		[0] = { 13, 2.5, rgb(150, 150, 165), rgb(205, 228, 255), rgb(255, 255, 255) }, -- лобби
-		{ 13, 2.5, rgb(150, 150, 165), rgb(205, 228, 255), rgb(255, 255, 255) },       -- ресепшн: ясный день
-		{ 9.2, 2.6, rgb(160, 155, 160), rgb(255, 240, 205), rgb(255, 250, 238) },      -- опенспейс: солнечное утро
-		{ 16.2, 2.3, rgb(160, 145, 135), rgb(255, 214, 170), rgb(255, 240, 222) },     -- склад: тёплый вечер
-		{ 20.5, 1.6, rgb(135, 130, 190), rgb(70, 65, 140), rgb(228, 228, 255) },       -- серверная: ночь и неон
-		{ 17.75, 2.2, rgb(170, 140, 165), rgb(255, 170, 190), rgb(255, 232, 238) },    -- крыша: закат
+	local LOBBY_LOOK = { 13, 2.5, rgb(150, 150, 165), rgb(205, 228, 255), rgb(255, 255, 255) } -- время, яркость, свет в тени, цвет дымки, оттенок
+	local LOOKS = {
+		{ -- Мир 1
+			LOBBY_LOOK,                                                                 -- ресепшн: ясный день
+			{ 9.2, 2.6, rgb(160, 155, 160), rgb(255, 240, 205), rgb(255, 250, 238) },   -- опенспейс: солнечное утро
+			{ 16.2, 2.3, rgb(160, 145, 135), rgb(255, 214, 170), rgb(255, 240, 222) },  -- склад: тёплый вечер
+			{ 20.5, 1.6, rgb(135, 130, 190), rgb(70, 65, 140), rgb(228, 228, 255) },    -- серверная: ночь и неон
+			{ 17.75, 2.2, rgb(170, 140, 165), rgb(255, 170, 190), rgb(255, 232, 238) }, -- крыша: закат
+		},
+		{ -- Мир 2
+			{ 8.6, 2.5, rgb(155, 155, 165), rgb(255, 236, 200), rgb(255, 250, 240) },   -- коридор: утро перед уроками
+			{ 13, 2.6, rgb(150, 155, 165), rgb(200, 230, 255), rgb(255, 255, 255) },    -- класс: полдень
+			{ 14.5, 2.2, rgb(140, 165, 155), rgb(175, 240, 205), rgb(236, 255, 242) },  -- лаборатория: зелёный пар
+			{ 16.6, 2.3, rgb(165, 145, 130), rgb(255, 200, 150), rgb(255, 240, 225) },  -- спортзал: тёплый вечер
+			{ 21, 1.7, rgb(150, 120, 190), rgb(105, 50, 140), rgb(242, 226, 255) },     -- выпускной: ночь и огни
+		},
 	}
 	local shownLook = nil
 	local function updateLight()
-		local index = currentLocation() == 0 and 0 or math.clamp(currentStage() // ZONE_LENGTH + 1, 1, #LOOKS)
+		local looks = LOOKS[currentLocation()]
+		local index = looks and looks[math.clamp(currentStage() // ZONE_LENGTH + 1, 1, #looks)] or LOBBY_LOOK
 		if index == shownLook then return end
 		local time = shownLook and 3 or 0
 		shownLook = index
-		local look = LOOKS[index]
+		local look = index
 		tween(Lighting, { ClockTime = look[1], Brightness = look[2], OutdoorAmbient = look[3] }, time)
 		local air, colors = Lighting:FindFirstChild("ChairObbyAir"), Lighting:FindFirstChild("ChairObbyColors")
 		if air then
@@ -7377,10 +9009,16 @@ end
 -- Значки миров над дверями и большие офисные вещи у трассы медленно крутятся
 ----------------------------------------------------------------
 local spinners = {}
-for _, folder in ipairs({ lobby, course:WaitForChild("Decor") }) do
-	for _, d in ipairs(folder:GetDescendants()) do
-		if d:IsA("Model") and d:GetAttribute("SpinSpeed") then
-			table.insert(spinners, { model = d, pivot = d:GetPivot(), speed = math.rad(d:GetAttribute("SpinSpeed")) })
+do
+	local folders = { lobby }
+	for _, w in ipairs(worlds) do
+		table.insert(folders, w.decor)
+	end
+	for _, folder in ipairs(folders) do
+		for _, d in ipairs(folder:GetDescendants()) do
+			if d:IsA("Model") and d:GetAttribute("SpinSpeed") then
+				table.insert(spinners, { model = d, pivot = d:GetPivot(), speed = math.rad(d:GetAttribute("SpinSpeed")) })
+			end
 		end
 	end
 end
@@ -7397,7 +9035,7 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="6">
+  <Item class="Workspace" referent="7">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>

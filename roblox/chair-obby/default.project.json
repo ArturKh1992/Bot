@@ -15,6 +15,9 @@
       "$className": "ServerScriptService",
       "ChairObbyServer": {
         "$path": "ChairObbyServer.server.lua"
+      },
+      "World2School": {
+        "$path": "World2School.lua"
       }
     },
     "StarterPlayer": {

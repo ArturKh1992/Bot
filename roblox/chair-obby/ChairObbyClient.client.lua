@@ -23,16 +23,23 @@ for _, name in ipairs({ "ChairAction", "Notify", "GoLobby", "OpenShop", "ClaimRe
 	net[name] = remotes:WaitForChild(name)
 end
 local shopFolder = ReplicatedStorage:WaitForChild("ChairShop")
-local course = Workspace:WaitForChild("Course")
-local hazardsFolder = course:WaitForChild("Hazards")
-local moversFolder = course:WaitForChild("Movers")
-local checkpointsFolder = course:WaitForChild("Checkpoints")
-local startPad = course:WaitForChild("StartPad")
 local lobby = Workspace:WaitForChild("Lobby")
 local lobbySpawn = lobby:WaitForChild("LobbySpawn")
 
-local TOTAL = course:GetAttribute("TotalStages") or #checkpointsFolder:GetChildren()
-local ZONE_LENGTH = course:GetAttribute("ZoneLength") or 10
+-- Трассы построенных миров: [номер мира] = { папки этой трассы }
+local worlds: { any } = {}
+for i = 1, #ReplicatedStorage:WaitForChild("Worlds"):GetChildren() do
+	local cfg = ReplicatedStorage.Worlds:WaitForChild(tostring(i))
+	if cfg:GetAttribute("Ready") then
+		local course = Workspace:WaitForChild(i == 1 and "Course" or "Course" .. i)
+		worlds[i] = {
+			folder = course, hazards = course:WaitForChild("Hazards"), movers = course:WaitForChild("Movers"),
+			checkpoints = course:WaitForChild("Checkpoints"), coins = course:WaitForChild("Coins"), decor = course:WaitForChild("Decor"),
+			start = course:WaitForChild("StartPad"), total = course:GetAttribute("TotalStages") or 1,
+		}
+	end
+end
+local ZONE_LENGTH = worlds[1].folder:GetAttribute("ZoneLength") or 10
 
 local SETTINGS = {
 	HitboxBottom = 0.5, -- нижний край «зоны поражения» над полом (колёсики не считаются)
@@ -83,11 +90,21 @@ local RU: { [string]: any } = {
 	["Turbo Chair"] = "Турбо-кресло",
 	["Golden Throne"] = "Золотой трон",
 	["Comet Chair"] = "Кресло «Комета»",
+	["School Desk"] = "Школьная парта",
+	["Paper Plane"] = "Бумажный самолётик",
+	["Basketball Chair"] = "Кресло-мяч",
+	["Chemist Chair"] = "Кресло химика",
+	["Principal's Throne"] = "Трон директора",
+	["Rocket Bus"] = "Ракетный автобус",
 	["Speed"] = "Скорость",
 	["Double jump"] = "Двойной прыжок",
 	["Dash"] = "Рывок",
 	["Shield"] = "Щит",
 	["Blocks a hit"] = "Щит от удара",
+	["Triple jump"] = "Тройной прыжок",
+	["Glides"] = "Парит в воздухе",
+	["Smashes walls"] = "Таран стен",
+	["Coin magnet"] = "Магнит монет",
 	["No abilities"] = "Без умений",
 	["Equipped"] = "Выбрано",
 	["Equip"] = "Выбрать",
@@ -102,6 +119,7 @@ local RU: { [string]: any } = {
 	-- Товары за Robux
 	["Double coins for stages and finishes, forever"] = "Навсегда вдвое больше монет за этапы и финиш",
 	["Coins ×%s, double jump, dash, shield. The best chair in World %s!"] = "Монеты ×%s, двойной прыжок, рывок, щит. Лучшее кресло мира %s!",
+	["Coins ×%s, triple jump, glide, wall smash, shield. The best chair in World %s!"] = "Монеты ×%s, тройной прыжок, полёт, таран, щит. Лучшее кресло мира %s!",
 	["1 skip"] = "1 пропуск",
 	["5 skips"] = "5 пропусков",
 	["Handful of coins"] = "Горсть монет",
@@ -145,6 +163,10 @@ local RU: { [string]: any } = {
 	["Play"] = "Играть",
 	["Soon"] = "Скоро",
 	["This world is still being built"] = "Этот мир ещё строится",
+	["Finish World %d"] = "Пройди мир %d",
+	["Finish World %d first: then «%s» opens!"] = "Сначала пройди мир %d, и откроется «%s»!",
+	["You need the %s or better"] = "Нужно: %s или сильнее",
+	["World %d «%s» is open! Go through the door"] = "Мир %d «%s» открыт! Заезжай в дверь",
 
 	-- Во время игры
 	["Zone %d  ·  Stage %d of %d"] = "Зона %d  ·  Этап %d из %d",
@@ -154,6 +176,12 @@ local RU: { [string]: any } = {
 	["Double jump: press jump again in the air"] = "Двойной прыжок: нажми прыжок ещё раз в воздухе",
 	["Dash: tap the lightning bolt"] = "Рывок: жми на молнию",
 	["Dash: press Q"] = "Рывок: клавиша Q",
+	["Triple jump: you can jump twice more in the air"] = "Тройной прыжок: в воздухе можно прыгнуть ещё дважды",
+	["Hold jump in the air to glide"] = "Держи прыжок в воздухе, и кресло полетит",
+	["Your dash breaks book walls: press Q"] = "Рывок пробивает книжные стены: клавиша Q",
+	["Your dash breaks book walls: tap the lightning bolt"] = "Рывок пробивает книжные стены: жми на молнию",
+	["Dash into the books: press Q!"] = "Рывок в книги: клавиша Q!",
+	["Dash into the books: tap the lightning bolt!"] = "Рывок в книги: жми на молнию!",
 	["The shield blocks a hit and recharges in %d seconds"] = "Щит простит удар и зарядится за %d секунд",
 	["Press again to skip this stage"] = "Нажми ещё раз, чтобы пропустить этап",
 	["No skips left. Look for them in gifts!"] = "Пропусков нет. Ищи их в подарках!",
@@ -183,6 +211,7 @@ local RU: { [string]: any } = {
 	-- Таблички в мире
 	["OFFICE CHAIR OBBY"] = "ОББИ НА ОФИСНОМ КРЕСЛЕ",
 	["CHAIR SHOP"] = "МАГАЗИН КРЕСЕЛ",
+	["SCHOOL CHAIRS"] = "ШКОЛЬНЫЕ КРЕСЛА",
 	["BEST TIME"] = "ЛУЧШЕЕ ВРЕМЯ",
 	["WORLD %s"] = "МИР %s",
 	["ZONE %s"] = "ЗОНА %s",
@@ -199,6 +228,11 @@ local RU: { [string]: any } = {
 	["WAREHOUSE"] = "СКЛАД",
 	["SERVER ROOM"] = "СЕРВЕРНАЯ",
 	["ROOFTOP"] = "КРЫША",
+	["HALLWAY"] = "КОРИДОР",
+	["CLASSROOM"] = "КЛАСС",
+	["SCIENCE LAB"] = "ЛАБОРАТОРИЯ",
+	["GYM"] = "СПОРТЗАЛ",
+	["PROM NIGHT"] = "ВЫПУСКНОЙ",
 	["BOSS"] = "БОСС",
 	["DON'T FALL!"] = "НЕ ПАДАЙ!",
 	["GO GO GO!"] = "ВПЕРЁД!",
@@ -215,6 +249,24 @@ local RU: { [string]: any } = {
 	["DASH TO THE GATE!"] = "РЫВОК К ВОРОТАМ!",
 	["REMEMBER THE CODE!"] = "ЗАПОМНИ КОД!",
 	["SHIELD ON!"] = "ВКЛЮЧАЙ ЩИТ!",
+	["LOCKERS BITE!"] = "ШКАФЧИКИ КУСАЮТСЯ!",
+	["SOLVE IT!"] = "РЕШИ ПРИМЕР!",
+	["HOP ON THE BUS!"] = "САДИСЬ НА АВТОБУС!",
+	["RED EYES: FREEZE!"] = "КРАСНЫЕ ГЛАЗА: ЗАМРИ!",
+	["DASH TO SMASH!"] = "ПРОБЕЙ РЫВКОМ!",
+	["RUN AND SMASH!"] = "УДИРАЙ И ПРОБИВАЙ!",
+	["HOLD JUMP TO GLIDE!"] = "ДЕРЖИ ПРЫЖОК И ЛЕТИ!",
+	["RIDE A BUBBLE!"] = "ПРОКАТИСЬ НА ПУЗЫРЕ!",
+	["TRIPLE JUMP!"] = "ТРОЙНОЙ ПРЫЖОК!",
+	["WATCH THE BALLS!"] = "БЕРЕГИСЬ МЯЧЕЙ!",
+	["SHIELD ×%s!"] = "ЩИТ ×%s!",
+	["STAY ON THE BRIGHT COLOUR!"] = "СТОЙ НА ЯРКОМ ЦВЕТЕ!",
+	["NO RUNNING!"] = "НЕ БЕГАТЬ!",
+	["A+"] = "5+",
+	["HURRY UP!"] = "ПОТОРОПИСЬ!",
+	["HOMEWORK: WIN!"] = "ДОМАШКА: ПОБЕДИТЬ!",
+	["BE COOL!"] = "БУДЬ КРУТЫМ!",
+	["STOP"] = "СТОП",
 	["LAST STAGE!"] = "ПОСЛЕДНИЙ ЭТАП!",
 	["TODAY'S TASK:"] = "ЗАДАЧА НА СЕГОДНЯ:",
 	["roll to the finish"] = "доехать до финиша",
@@ -285,7 +337,10 @@ end
 ----------------------------------------------------------------
 -- Вспомогательное
 ----------------------------------------------------------------
-local function fmt(n)
+local function fmt(n) -- 1,234; от миллиона коротко: 1.25M
+	if n >= 1000000 then
+		return string.format("%.2f", math.floor(n / 10000) / 100):gsub("%.?0+$", "") .. "M"
+	end
 	local s = tostring(math.floor(n))
 	local formatted = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
 	return (formatted:gsub("^,", ""))
@@ -300,7 +355,11 @@ local function currentStage()
 end
 
 local function currentLocation()
-	return player:GetAttribute("Location") or 0 -- 0 = лобби, 1 = Мир 1
+	return player:GetAttribute("Location") or 0 -- 0 = лобби, 1 = Мир 1, 2 = Мир 2
+end
+-- мир, в котором игрок сейчас, а в лобби — где он играл последний раз
+local function currentWorld()
+	return math.clamp(player:GetAttribute("World") or 1, 1, #worlds)
 end
 
 local function respawnCFrame(loc, stage)
@@ -308,7 +367,8 @@ local function respawnCFrame(loc, stage)
 		local p = lobbySpawn.Position + Vector3.new(0, 4, 0)
 		return CFrame.lookAt(p, p + Vector3.new(1, 0, 0)), p.Y - 30
 	end
-	local pad = (stage > 0 and checkpointsFolder:FindFirstChild("Checkpoint" .. stage)) or startPad
+	local world = worlds[loc] or worlds[1]
+	local pad = (stage > 0 and world.checkpoints:FindFirstChild("Checkpoint" .. stage)) or world.start
 	local top = pad.Position + Vector3.new(0, pad.Size.Y / 2 + 3.5, 0)
 	-- Exit — куда от этой площадки идёт трасса, FallY — ниже этой высоты игрок считается упавшим
 	return CFrame.lookAt(top, top + CFrame.Angles(0, math.rad(pad:GetAttribute("Exit") or 0), 0) * Vector3.new(1, 0, 0)),
@@ -590,34 +650,53 @@ ICONS.jump2 = {
 	J(34, 36, 44, 18, 0.45, -45, P.green), J(66, 36, 44, 18, 0.45, 45, P.green),
 	J(34, 70, 44, 18, 0.45, -45, P.green), J(66, 70, 44, 18, 0.45, 45, P.green),
 }
+ICONS.jump3 = {}
+for i = 0, 2 do
+	table.insert(ICONS.jump3, J(35, 24 + i * 27, 42, 16, 0.45, -42, P.orange))
+	table.insert(ICONS.jump3, J(65, 24 + i * 27, 42, 16, 0.45, 42, P.orange))
+end
+ICONS.glide = { -- бумажный самолётик
+	J(44, 58, 74, 16, 0.3, -32, P.metal), J(40, 40, 78, 18, 0.35, -14, P.white), J(60, 60, 18, 66, 0.35, 24, P.white),
+	D(52, 48, 60, 5, 0.5, -38, P.blue),
+}
+ICONS.ram = { -- кулак-таран: молния пробивает кирпич
+	S(30, 26, 40, 26, 0.12, -8, P.red), S(76, 24, 34, 26, 0.12, 14, P.red), S(24, 76, 34, 26, 0.12, 10, P.red), S(72, 78, 40, 26, 0.12, -12, P.red),
+	J(58, 30, 20, 42, 0.2, 26, P.gold), J(42, 70, 20, 42, 0.2, 26, P.gold), J(50, 50, 48, 17, 0.3, -8, P.gold),
+}
+ICONS.magnet = {
+	S(28, 34, 24, 48, 0.1, 0, P.red), S(72, 34, 24, 48, 0.1, 0, P.red), S(50, 66, 68, 44, 0.5, 0, P.red), S(28, 16, 24, 18, 0.1, 0, P.metal), S(72, 16, 24, 18, 0.1, 0, P.metal),
+	D(28, 44, 21, 26, 0, 0, P.red), D(72, 44, 21, 26, 0, 0, P.red), D(50, 45, 21, 40, 0.45, 0, INK2),
+}
 ICONS.plus = { J(50, 50, 80, 26, 0.35, 0, P.white), J(50, 50, 26, 80, 0.35, 0, P.white) }
 
 -- монетка поменьше в любом месте значка
-local COIN_DARK = { rgb(225, 135, 20), rgb(235, 150, 30) }
-local function smallCoin(list, x, y, size)
-	table.insert(list, S(x, y, size, size, 0.5, 0, P.gold))
-	table.insert(list, D(x, y, size * 0.62, size * 0.62, 0.5, 0, COIN_DARK))
-	table.insert(list, D(x, y, size * 0.46, size * 0.46, 0.5, 0, { rgb(255, 225, 100), rgb(255, 200, 60) }))
-end
-ICONS.coins1 = {}
-smallCoin(ICONS.coins1, 32, 64, 46)
-smallCoin(ICONS.coins1, 70, 66, 46)
-smallCoin(ICONS.coins1, 51, 36, 50)
-ICONS.coins2 = {
-	S(50, 24, 40, 16, 0.4, 0, P.wood), S(50, 62, 80, 66, 0.45, 0, P.wood), S(50, 33, 46, 10, 0.5, 0, P.gold),
-}
-smallCoin(ICONS.coins2, 50, 63, 42)
-smallCoin(ICONS.coins2, 86, 84, 26)
-ICONS.coins3 = {}
-smallCoin(ICONS.coins3, 30, 36, 34)
-smallCoin(ICONS.coins3, 70, 36, 34)
-smallCoin(ICONS.coins3, 50, 28, 38)
-for _, piece in ipairs({
-	S(50, 66, 92, 50, 0.14, 0, P.wood), S(50, 50, 96, 16, 0.4, 0, P.gold),
-	S(22, 72, 10, 38, 0.2, 0, P.gold), S(78, 72, 10, 38, 0.2, 0, P.gold),
-	S(50, 62, 20, 24, 0.3, 0, P.gold), D(50, 63, 7, 11, 0.4, 0, INK2),
-}) do
-	table.insert(ICONS.coins3, piece)
+do
+	local COIN_DARK = { rgb(225, 135, 20), rgb(235, 150, 30) }
+	local function smallCoin(list, x, y, size)
+		table.insert(list, S(x, y, size, size, 0.5, 0, P.gold))
+		table.insert(list, D(x, y, size * 0.62, size * 0.62, 0.5, 0, COIN_DARK))
+		table.insert(list, D(x, y, size * 0.46, size * 0.46, 0.5, 0, { rgb(255, 225, 100), rgb(255, 200, 60) }))
+	end
+	ICONS.coins1 = {}
+	smallCoin(ICONS.coins1, 32, 64, 46)
+	smallCoin(ICONS.coins1, 70, 66, 46)
+	smallCoin(ICONS.coins1, 51, 36, 50)
+	ICONS.coins2 = {
+		S(50, 24, 40, 16, 0.4, 0, P.wood), S(50, 62, 80, 66, 0.45, 0, P.wood), S(50, 33, 46, 10, 0.5, 0, P.gold),
+	}
+	smallCoin(ICONS.coins2, 50, 63, 42)
+	smallCoin(ICONS.coins2, 86, 84, 26)
+	ICONS.coins3 = {}
+	smallCoin(ICONS.coins3, 30, 36, 34)
+	smallCoin(ICONS.coins3, 70, 36, 34)
+	smallCoin(ICONS.coins3, 50, 28, 38)
+	for _, piece in ipairs({
+		S(50, 66, 92, 50, 0.14, 0, P.wood), S(50, 50, 96, 16, 0.4, 0, P.gold),
+		S(22, 72, 10, 38, 0.2, 0, P.gold), S(78, 72, 10, 38, 0.2, 0, P.gold),
+		S(50, 62, 20, 24, 0.3, 0, P.gold), D(50, 63, 7, 11, 0.4, 0, INK2),
+	}) do
+		table.insert(ICONS.coins3, piece)
+	end
 end
 
 -- клетчатый флаг финиша: клетки проще расставить циклом
@@ -1265,8 +1344,12 @@ local CARD_DONE = { rgb(214, 245, 205), rgb(170, 226, 165) }
 local CARD_OFF = { rgb(214, 218, 230), rgb(180, 185, 204) }
 
 -- «+50» и «+1 пропуск» под картинкой награды
+-- PackScale: кому открыт следующий мир, тому в подарках и наборах больше монет (WORLDS.Packs на сервере)
+local function packCoins(coins)
+	return coins * (player:GetAttribute("PackScale") or 1)
+end
 local function rewardText(cfg)
-	local coins, skips = cfg:GetAttribute("Coins") or 0, cfg:GetAttribute("Skips") or 0
+	local coins, skips = packCoins(cfg:GetAttribute("Coins") or 0), cfg:GetAttribute("Skips") or 0
 	if coins > 0 and skips > 0 then
 		return fmt(coins) .. "\n+ skip"
 	elseif skips > 0 then
@@ -1360,11 +1443,13 @@ for _, cfg in ipairs(shopFolder:GetChildren()) do
 		Price = cfg:GetAttribute("Price") or 0,
 		Speed = cfg:GetAttribute("Speed") or 0,
 		Jump = cfg:GetAttribute("Jump") or 0,
-		Order = cfg:GetAttribute("Order") or 0,
+		Order = cfg:GetAttribute("Order") or 0, Rank = cfg:GetAttribute("Rank") or 0, -- Rank — кто сильнее, с этим числом сравнивают ворота
 		Pass = cfg:GetAttribute("Pass") or "",
 		World = cfg:GetAttribute("World") or 1, Zone = cfg:GetAttribute("OpensZone") or 0,
 		Coins = cfg:GetAttribute("Coins") or 1,
 		DoubleJump = cfg:GetAttribute("DoubleJump") == true,
+		Triple = cfg:GetAttribute("Triple") == true, Ram = cfg:GetAttribute("Ram") == true,
+		Glide = cfg:GetAttribute("Glide") == true, Magnet = cfg:GetAttribute("Magnet") == true,
 		Dash = cfg:GetAttribute("Dash") == true,
 		DashCooldown = cfg:GetAttribute("DashCooldown") or 4,
 		Shield = cfg:GetAttribute("Shield") or 0, ShieldCooldown = cfg:GetAttribute("ShieldCooldown") or 30,
@@ -1375,10 +1460,12 @@ table.sort(chairDefs, function(a, b)
 end)
 
 local chairById = {}
-local maxSpeed, maxCoins = 0, 0
+local maxOf = {} -- [мир] = { самая большая скорость, больше всего монет }: полоски сравнивают кресла одного мира
 for _, def in ipairs(chairDefs) do
 	chairById[def.Id] = def
-	maxSpeed, maxCoins = math.max(maxSpeed, def.Speed), math.max(maxCoins, def.Coins)
+	local best = maxOf[def.World] or { 0, 0, 0 }
+	maxOf[def.World] = { math.max(best[1], def.Speed), math.max(best[2], def.Coins), best[3] + 1 }
+	def.Tier = best[3] + 1 -- какое оно по счёту в своём мире
 end
 -- кресло, на котором игрок едет сейчас
 local function myChair()
@@ -1391,6 +1478,22 @@ local function ownedSet()
 		set[id] = true
 	end
 	return set
+end
+
+-- ранг самого сильного кресла игрока
+local bestRank
+do
+	local best, bestOf = 0, nil
+	function bestRank()
+		local list = player:GetAttribute("OwnedChairs")
+		if list ~= bestOf then
+			best, bestOf = 0, list
+			for id in pairs(ownedSet()) do
+				best = math.max(best, chairById[id] and chairById[id].Rank or 0)
+			end
+		end
+		return best
+	end
 end
 
 -- фон карточки: от простого кресла к дорогому
@@ -1445,20 +1548,25 @@ end
 
 -- Умения кресла рядом значков; у щита число ударов
 local PERKS = { -- значок, есть ли умение у кресла, что оно делает
-	{ "jump2", function(def) return def.DoubleJump end, "Double jump" },
-	{ "dash", function(def) return def.Dash end, "Dash" },
+	{ "jump2", function(def) return def.DoubleJump and not def.Triple end, "Double jump" },
+	{ "jump3", function(def) return def.Triple end, "Triple jump" },
+	{ "glide", function(def) return def.Glide end, "Glides" },
+	{ "dash", function(def) return def.Dash and not (def.Ram and def.World > 1) end, "Dash" },
+	{ "ram", function(def) return def.Ram and def.World > 1 end, "Smashes walls" },
 	{ "shield", function(def) return def.Shield > 0 end, "Blocks a hit" },
+	{ "magnet", function(def) return def.Magnet end, "Coin magnet" },
 }
 local function perkRow(parent, def, y, size)
 	local list = {}
 	for _, perk in ipairs(PERKS) do
-		if perk[2](def) then
+		if perk[2](def) and perk[1] ~= "magnet" then -- магнит есть у всех кресел Школы, он только в подписи внизу
 			table.insert(list, perk[1])
 		end
 	end
+	size = #list > 3 and math.floor(size * 0.82) or size
 	for i, name in ipairs(list) do
 		local icon = drawIcon(parent, name, size, {
-			AnchorPoint = CENTER, Position = UDim2.new(0.5, (i - (#list + 1) / 2) * (size + 8), 0, y), ZIndex = 4,
+			AnchorPoint = CENTER, Position = UDim2.new(0.5, (i - (#list + 1) / 2) * (size + (#list > 3 and 4 or 8)) - (#list > 3 and 4 or 0), 0, y), ZIndex = 4,
 		})
 		if name == "shield" and def.Shield > 1 then
 			label(icon, {
@@ -1470,35 +1578,50 @@ local function perkRow(parent, def, y, size)
 	return #list
 end
 -- подпись внизу окна: какой значок что значит
-local function perkLegend(w)
-	for i, perk in ipairs(PERKS) do
-		local x = (i - 2) * 240
-		drawIcon(w.body, perk[1], 24, { AnchorPoint = CENTER, Position = UDim2.new(0.5, x - 84, 1, -2), ZIndex = 2 })
-		label(w.body, {
-			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, x - 66, 1, -2), Size = UDim2.fromOffset(180, 22), TextSize = 17,
+local legends = {} -- { строка подписей, её мир }
+local function perkLegend(w, world)
+	local line = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1 }, w.body)
+	table.insert(legends, { line = line, world = world })
+	local list = {}
+	for _, perk in ipairs(PERKS) do
+		for _, def in ipairs(chairDefs) do
+			if def.World == world and perk[2](def) then
+				table.insert(list, perk)
+				break
+			end
+		end
+	end
+	local step = math.min(240, 852 / #list)
+	for i, perk in ipairs(list) do
+		local x = (i - 1 - #list / 2) * step + (step == 240 and 24 or 0)
+		drawIcon(line, perk[1], 24, { AnchorPoint = CENTER, Position = UDim2.new(0.5, x + 14, 0.5, 0), ZIndex = 2 })
+		label(line, {
+			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, x + 31, 0.5, 0), Size = UDim2.fromOffset(step - 32, 22), TextSize = step == 240 and 17 or 12.5,
 			TextColor3 = INK, TextXAlignment = Enum.TextXAlignment.Left, Text = perk[3],
 		}, 0)
 	end
 end
 
 local chairCards = {}
-local shopWorld = 1 -- кресла какого мира показывает магазин
+local shopWorld = 1 -- кресла какого мира показывают магазин и «Мои кресла»
 for _, w in ipairs({ shopWindow, chairsWindow }) do
 	local row = cardRow(w, 354)
-	perkLegend(w)
-	for index, def in ipairs(chairDefs) do
+	for world in ipairs(worlds) do
+		perkLegend(w, world)
+	end
+	for _, def in ipairs(chairDefs) do
 		local c = card(row, def.Order, 132, CARD)
 		local top = make("Frame", {
 			Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 136), BackgroundColor3 = WHITE,
 		}, c)
 		round(top, 14)
-		gradient(top, TIERS[index] or CARD)
+		gradient(top, TIERS[def.Tier] or CARD)
 		chairPreview(top, def.Id, w)
 		label(c, {
 			Position = UDim2.fromOffset(4, 146), Size = UDim2.new(1, -8, 0, 42), TextSize = 19, TextWrapped = true, Text = def.Name,
 		}, 2.8)
-		statBar(c, 190, "Speed", def.Speed, maxSpeed, PALETTE.green)
-		statBar(c, 222, "Coins", def.Coins, maxCoins, PALETTE.gold, "x" .. def.Coins)
+		statBar(c, 190, "Speed", def.Speed, maxOf[def.World][1], PALETTE.green)
+		statBar(c, 222, "Coins", def.Coins, maxOf[def.World][2], PALETTE.gold, "x" .. def.Coins)
 		local opens = def.Pass ~= "" and "Opens all zones" or def.Zone > 0 and { "Opens zone %d", def.Zone } or nil
 		if opens then
 			local tag = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.new(1, 0, 0, 22),
@@ -1566,16 +1689,17 @@ do
 	local buy = wide(108, PALETTE.green)
 	local replay = wide(174, PALETTE.blue)
 	local special = wide(240, PALETTE.purple)
-	-- кресло за Robux, которое открывает все зоны этого мира
-	local comet = nil
-	for _, def in ipairs(chairDefs) do
-		if def.Pass ~= "" and robuxByKey[def.Pass] then
-			comet = robuxByKey[def.Pass]
-		end
-	end
+	local comet = nil -- кресло за Robux, которое открывает все зоны этого мира
 
 	local function update()
-		local def = track.zoneChair(zoneNow)
+		local world = currentWorld()
+		comet = nil
+		for _, d in ipairs(chairDefs) do
+			if d.World == world and d.Pass ~= "" then
+				comet = robuxByKey[d.Pass]
+			end
+		end
+		local def = track.zoneChair(world, zoneNow)
 		if shown ~= def then
 			shown = def
 			if view then
@@ -1583,7 +1707,7 @@ do
 				perks:ClearAllChildren()
 			end
 			view = chairPreview(top, def.Id, w)
-			setGradient(topGradient, TIERS[def.Order] or CARD)
+			setGradient(topGradient, TIERS[def.Tier] or CARD)
 			perkRow(perks, def, 20, 34)
 		end
 		local coins = player:GetAttribute("Coins") or 0
@@ -1602,11 +1726,11 @@ do
 	end
 	w.update = update
 	buy.button.Activated:Connect(function()
-		local def = track.zoneChair(zoneNow)
+		local def = track.zoneChair(currentWorld(), zoneNow)
 		if (player:GetAttribute("Coins") or 0) >= def.Price then
 			net.ChairAction:FireServer("buy", def.Id)
 		else
-			openWindow(shopWindow)
+			track.openShop(currentWorld())
 		end
 	end)
 	replay.button.Activated:Connect(function()
@@ -1618,7 +1742,7 @@ do
 	end)
 	player.AttributeChanged:Connect(function(name)
 		if openedWindow ~= w or name ~= "Coins" and name ~= "OwnedChairs" then return end
-		if track.zoneOpen(zoneNow) then
+		if track.zoneOpen(currentWorld(), zoneNow) then
 			closeWindow()
 			showToast({ "Zone %d is open. Go!", zoneNow }, "good")
 		else
@@ -1631,35 +1755,43 @@ do
 	end
 end
 
--- Вкладки миров слева от заголовка магазина
+-- Вкладки миров слева от заголовка: и в магазине, и в «Моих креслах»
 local worldTabs = {}
 local updateShop
-for i, cfg in ipairs(sortedList("Worlds")) do
-	local hasChairs = false
-	for _, def in ipairs(chairDefs) do
-		hasChairs = hasChairs or def.World == i
-	end
-	local tab = pillButton(shopWindow.body.Parent, {
-		AnchorPoint = CENTER, Position = UDim2.new(0, 38 + (i - 1) * 46, 0, 4), Size = UDim2.fromOffset(41, 41), ZIndex = 4,
-	}, PALETTE.grey)
-	drawIcon(tab.button, cfg:GetAttribute("Icon") or "globe", 34, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3 })
-	if not hasChairs then
-		drawIcon(tab.button, "lock", 24, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.86, 0.86), ZIndex = 5 })
-	end
-	worldTabs[i] = tab
-	tab.button.Activated:Connect(function()
-		if hasChairs then
-			shopWorld = i
-			updateShop()
-		else
-			showToast({ "Chairs for «%s» arrive with that world", cfg:GetAttribute("DisplayName") or "" }, "bad")
+for _, w in ipairs({ shopWindow, chairsWindow }) do
+	for i, cfg in ipairs(sortedList("Worlds")) do
+		local tab = pillButton(w.body.Parent, {
+			AnchorPoint = CENTER, Position = UDim2.new(0, 38 + (i - 1) * 46, 0, 4), Size = UDim2.fromOffset(41, 41), ZIndex = 4,
+		}, PALETTE.grey)
+		drawIcon(tab.button, cfg:GetAttribute("Icon") or "globe", 34, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3 })
+		if not worlds[i] then
+			drawIcon(tab.button, "lock", 24, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.86, 0.86), ZIndex = 5 })
 		end
-	end)
+		table.insert(worldTabs, { gradient = tab.gradient, world = i })
+		tab.button.Activated:Connect(function()
+			if worlds[i] then
+				shopWorld = i
+				updateShop()
+			else
+				showToast({ "Chairs for «%s» arrive with that world", cfg:GetAttribute("DisplayName") or "" }, "bad")
+			end
+		end)
+	end
 end
+-- магазин открывается на креслах того мира, где игрок сейчас (или где он подошёл к витрине)
+local function openShop(world)
+	shopWorld = worlds[world] and world or currentWorld()
+	updateShop()
+	openWindow(shopWindow)
+end
+track.openShop = openShop
 
 function updateShop()
-	for i, tab in ipairs(worldTabs) do
-		setGradient(tab.gradient, i == shopWorld and PALETTE.gold or PALETTE.grey)
+	for _, tab in ipairs(worldTabs) do
+		setGradient(tab.gradient, tab.world == shopWorld and PALETTE.gold or PALETTE.grey)
+	end
+	for _, l in ipairs(legends) do
+		l.line.Visible = l.world == shopWorld
 	end
 	local owned = ownedSet()
 	local equipped = player:GetAttribute("EquippedChair")
@@ -1673,7 +1805,7 @@ function updateShop()
 		local isOwned = owned[id] == true
 		local robux = c.def.Pass ~= "" and robuxByKey[c.def.Pass] or nil
 		if c.onlyOwned then
-			c.card.Visible = isOwned
+			c.card.Visible = isOwned and c.def.World == shopWorld
 		else
 			c.card.Visible = c.def.World == shopWorld and (isOwned or c.def.Pass == "" or robux ~= nil)
 		end
@@ -1694,15 +1826,15 @@ function updateShop()
 			local affordable = coins >= c.def.Price
 			setText(b.text, fmt(c.def.Price))
 			setGradient(b.gradient, affordable and PALETTE.green or PALETTE.grey)
-			canBuySomething = canBuySomething or affordable
+			canBuySomething = canBuySomething or affordable and c.def.Rank > bestRank()
 		end
 	end
 	setBadge(shopUI, canBuySomething)
 
-	-- цель: самое дешёвое из ещё не купленных
+	-- цель: самое дешёвое из тех, что сильнее нынешнего лучшего
 	local goal = nil
 	for _, def in ipairs(chairDefs) do
-		if not owned[def.Id] and def.Pass == "" and (goal == nil or def.Price < goal.Price) then
+		if def.Rank > bestRank() and def.Pass == "" and (goal == nil or def.Price < goal.Price) then
 			goal = def
 		end
 	end
@@ -1736,27 +1868,30 @@ productRow.Position = UDim2.fromOffset(0, 190)
 
 for i, item in ipairs(robuxItems) do
 	local isPass = item.Kind == "pass"
-	local c, grad = card(isPass and passRow or productRow, i, isPass and 414 or 156, isPass and CARD_GOLD or CARD)
+	local small = robuxItems[3] ~= nil and robuxItems[3].Kind == "pass" -- карточек в ряду три: уже картинка и мельче буквы
+	local pictureW = small and 98 or 150
+	local c, grad = card(isPass and passRow or productRow, i, isPass and (small and 276 or 414) or 156, isPass and CARD_GOLD or CARD)
 	local buyProps, textSize
 	if isPass then
-		local picture = make("Frame", { Position = UDim2.fromOffset(10, 10), Size = UDim2.new(0, 150, 1, -20), BackgroundColor3 = WHITE }, c)
+		local picture = make("Frame", { Position = UDim2.fromOffset(10, 10), Size = UDim2.new(0, pictureW, 1, -20), BackgroundColor3 = WHITE }, c)
 		round(picture, 14)
 		if item.Chair ~= "" then
-			gradient(picture, TIERS[6])
+			gradient(picture, TIERS[chairById[item.Chair] and chairById[item.Chair].Tier or 6])
 			chairPreview(picture, item.Chair, donateWindow)
 		else
 			gradient(picture, { rgb(255, 250, 215), rgb(255, 225, 130) })
-			local icon = drawIcon(picture, "coin", 104, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.48) })
+			local icon = drawIcon(picture, "coin", small and 78 or 104, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.48) })
 			label(icon, {
 				AnchorPoint = CENTER, Position = UDim2.fromScale(0.78, 0.78), Size = UDim2.fromOffset(80, 50), Rotation = -8,
-				Font = FONT_NUM, TextSize = 58, TextColor3 = rgb(190, 255, 110), Text = X2_TEXT, ZIndex = 6,
+				Font = FONT_NUM, TextSize = small and 46 or 58, TextColor3 = rgb(190, 255, 110), Text = X2_TEXT, ZIndex = 6,
 			}, 5)
 		end
-		label(c, { Position = UDim2.fromOffset(168, 12), Size = UDim2.new(1, -178, 0, 30), TextSize = 25, Text = item.Name })
+		label(c, { Position = UDim2.fromOffset(pictureW + 16, 10), Size = UDim2.new(1, -pictureW - 22, 0, 30), TextSize = small and 17 or 25, Text = item.Name })
 		label(c, {
-			Position = UDim2.fromOffset(170, 42), Size = UDim2.new(1, -182, 0, 68), TextSize = 17, TextWrapped = true, TextColor3 = INK, Text = item.Text,
+			Position = UDim2.fromOffset(pictureW + 18, small and 38 or 42), Size = UDim2.new(1, -pictureW - 28, 0, small and 74 or 68),
+			TextSize = small and 13 or 17, TextWrapped = true, TextColor3 = INK, Text = item.Text,
 		}, 0)
-		buyProps = { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -14), Size = UDim2.new(1, -186, 0, 50) }
+		buyProps = { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -12), Size = UDim2.new(1, -pictureW - 34, 0, 48) }
 		textSize = 30
 	else
 		local icon = drawIcon(c, item.Coins > 0 and item.Key or "skip", 78, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 54) })
@@ -1766,7 +1901,7 @@ for i, item in ipairs(robuxItems) do
 				Font = FONT_NUM, TextSize = 36, TextColor3 = rgb(190, 255, 110), Text = "x" .. item.Skips, ZIndex = 6,
 			}, 4)
 		end
-		label(c, {
+		item.amount = label(c, {
 			Position = UDim2.fromOffset(4, 98), Size = UDim2.new(1, -8, 0, 32), Font = item.Coins > 0 and FONT_NUM or FONT, TextSize = item.Coins > 0 and 31 or 21,
 			Text = item.Coins > 0 and fmt(item.Coins) or item.Name,
 		})
@@ -1803,6 +1938,9 @@ local function updateDonate()
 		c.button.text.Font = owned and FONT or FONT_NUM
 		setText(c.button.text, owned and "Owned" or ("R$ " .. fmt(item.Price)))
 		setGradient(c.button.gradient, owned and PALETTE.gold or PALETTE.green)
+		if item.Coins > 0 then
+			setText(item.amount, fmt(packCoins(item.Coins)))
+		end
 		if item.Kind == "product" and item.Price > 0 then
 			local kind = item.Coins > 0 and "coins" or "skips"
 			local perRobux = (item.Coins > 0 and item.Coins or item.Skips) / item.Price
@@ -1848,12 +1986,11 @@ do
 		local c, grad = card(row, i, 104, CARD)
 		label(c, { Position = UDim2.fromOffset(0, 8), Size = UDim2.new(1, 0, 0, 24), TextSize = 21, Text = "Day " .. i })
 		drawIcon(c, rewardIcon(cfg), 64, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 76) })
-		label(c, {
-			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -4, 0, 46),
-			TextSize = 18, Text = rewardText(cfg),
+		local amount = label(c, {
+			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -4, 0, 46), TextSize = 18,
 		})
 		local done = drawIcon(c, "check", 58, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 14, 0, 88), Visible = false, ZIndex = 4 })
-		dailyCards[i] = { gradient = grad, done = done }
+		dailyCards[i] = { gradient = grad, done = done, cfg = cfg, amount = amount }
 	end
 end
 local dailyButton = pillButton(dailyWindow.body, {
@@ -1871,6 +2008,7 @@ local function updateDaily()
 	setBadge(dailyUI, ready)
 	dailyNumber.Text = tostring(math.clamp(ready and claimed + 1 or claimed, 1, 7))
 	for i, c in ipairs(dailyCards) do
+		setText(c.amount, rewardText(c.cfg))
 		c.done.Visible = i <= claimed
 		setGradient(c.gradient, i <= claimed and CARD_DONE or ((ready and i == claimed + 1) and CARD_GOLD or CARD))
 	end
@@ -1889,7 +2027,7 @@ do
 	for i, cfg in ipairs(sortedList("Gifts")) do
 		local c, grad = card(row, i, 124, CARD)
 		drawIcon(c, rewardIcon(cfg), 64, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 50) })
-		label(c, { Position = UDim2.fromOffset(4, 88), Size = UDim2.new(1, -8, 0, 46), TextSize = 21, Text = rewardText(cfg) })
+		local amount = label(c, { Position = UDim2.fromOffset(4, 88), Size = UDim2.new(1, -8, 0, 46), TextSize = 21 })
 		local b = pillButton(c, {
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -22, 0, 44),
 		}, PALETTE.grey, 20)
@@ -1897,7 +2035,7 @@ do
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.new(1, -8, 0, 44), TextSize = 19, Text = "Claimed",
 		})
 		local done = drawIcon(c, "check", 58, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 14, 0, 62), Visible = false, ZIndex = 4 })
-		giftCards[i] = { seconds = cfg:GetAttribute("Seconds") or 0, gradient = grad, button = b, done = done, got = got }
+		giftCards[i] = { seconds = cfg:GetAttribute("Seconds") or 0, gradient = grad, button = b, done = done, got = got, cfg = cfg, amount = amount }
 		b.button.Activated:Connect(function()
 			if i == (player:GetAttribute("GiftClaimed") or 0) + 1 then
 				net.ClaimReward:FireServer("gift")
@@ -1921,6 +2059,7 @@ local function updateGifts()
 	if openedWindow ~= giftWindow then return end
 	for i, g in ipairs(giftCards) do
 		local isDone, isReady = i <= claimed, elapsed >= g.seconds
+		setText(g.amount, rewardText(g.cfg))
 		g.done.Visible = isDone
 		g.got.Visible = isDone
 		g.button.button.Visible = not isDone
@@ -1939,26 +2078,51 @@ local worldsWindow = makeWindow("Worlds", "globe", 812, 326, PALETTE.blue)
 do
 	local row = cardRow(worldsWindow, 250)
 	for i, cfg in ipairs(sortedList("Worlds")) do
-		local open = cfg:GetAttribute("Ready") == true
-		local c = card(row, i, 142, open and CARD_GOLD or CARD_OFF)
+		local c, grad = card(row, i, 142, CARD_OFF)
 		label(c, { Position = UDim2.fromOffset(0, 10), Size = UDim2.new(1, 0, 0, 20), TextSize = 20, Text = "World " .. i })
 		drawIcon(c, cfg:GetAttribute("Icon") or "globe", 88, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 90) })
 		label(c, { Position = UDim2.fromOffset(4, 146), Size = UDim2.new(1, -8, 0, 26), TextSize = 22, Text = cfg:GetAttribute("DisplayName") or "" })
 		local b = pillButton(c, {
-			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), Size = UDim2.new(1, -24, 0, 48),
-		}, open and PALETTE.green or PALETTE.grey, 23)
-		setText(b.text, open and "Play" or "Soon")
-		if not open then
-			drawIcon(c, "lock", 46, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 40, 0, 122), Rotation = 8, ZIndex = 4 })
-		end
+			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), Size = UDim2.new(1, -20, 0, 48),
+		}, PALETTE.grey, 23)
+		local lock = drawIcon(c, "lock", 46, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 40, 0, 122), Rotation = 8, ZIndex = 4 })
 		b.button.Activated:Connect(function()
-			if open then
+			if worlds[i] then
 				closeWindow()
-				net.EnterWorld:FireServer(i)
+				net.EnterWorld:FireServer(i) -- закрыт — сервер сам напишет, что нужно
 			else
 				showToast("This world is still being built", "bad")
 			end
 		end)
+		local function update()
+			local open = i <= (player:GetAttribute("WorldsOpen") or 1)
+			setGradient(grad, open and CARD_GOLD or CARD_OFF)
+			setGradient(b.gradient, open and PALETTE.green or worlds[i] and PALETTE.orange or PALETTE.grey)
+			setText(b.text, open and "Play" or worlds[i] and { "Finish World %d", i - 1 } or "Soon")
+			b.text.TextSize = (open or not worlds[i]) and 23 or 16
+			lock.Visible = not open
+		end
+		update()
+		player:GetAttributeChangedSignal("WorldsOpen"):Connect(update)
+	end
+	-- двери в лобби: у открытого мира нет замка и сквозь дверь можно проехать
+	for _, door in ipairs(lobby:GetDescendants()) do
+		local world = door:GetAttribute("World")
+		if door:IsA("Model") and world and worlds[world] and door:FindFirstChild("Lock") then
+			local function update()
+				local open = world <= (player:GetAttribute("WorldsOpen") or 1)
+				for _, p in ipairs(door:GetDescendants()) do
+					if p:IsA("BasePart") and p.Parent.Name == "Lock" then
+						p.Transparency = open and 1 or 0
+					elseif p.Name == "Portal" or p.Name == "PortalTop" then
+						p.CanCollide = not open
+						p.Transparency = open and 0.35 or 0.12
+					end
+				end
+			end
+			update()
+			player:GetAttributeChangedSignal("WorldsOpen"):Connect(update)
+		end
 	end
 end
 
@@ -2011,14 +2175,16 @@ local musicToggle = settingToggle(1, "Music", "music", true, function() end)
 local rollToggle = settingToggle(2, "Rolling sound", "chair", true, function() end)
 
 -- Список игроков Roblox стоит в том же углу, что и значки, поэтому сначала он спрятан
-local playersToggle
-local function showPlayerList(on)
-	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, on)
-	rightCluster.Position = UDim2.new(1, on and -330 or -12, 0, 10)
-	playersToggle.set(on)
+do
+	local playersToggle
+	local function showPlayerList(on)
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, on)
+		rightCluster.Position = UDim2.new(1, on and -330 or -12, 0, 10)
+		playersToggle.set(on)
+	end
+	playersToggle = settingToggle(3, "Player list", "players", false, showPlayerList)
+	showPlayerList(false)
 end
-playersToggle = settingToggle(3, "Player list", "players", false, showPlayerList)
-showPlayerList(false)
 
 -- Язык: на кнопке выбранный, нажатие переключает на другой. Выбор запоминается
 do
@@ -2044,12 +2210,17 @@ for _, link in ipairs({
 	{ donateUI, donateWindow }, { x2UI, donateWindow },
 }) do
 	link[1].button.Activated:Connect(function()
+		if link[2] == shopWindow then
+			shopWorld = currentWorld()
+			updateShop()
+		elseif link[2] == chairsWindow then
+			shopWorld = myChair().World
+			updateShop()
+		end
 		toggleWindow(link[2])
 	end)
 end
-net.OpenShop.OnClientEvent:Connect(function()
-	openWindow(shopWindow)
-end)
+net.OpenShop.OnClientEvent:Connect(openShop)
 lobbyUI.button.Activated:Connect(function()
 	net.GoLobby:FireServer()
 end)
@@ -2057,28 +2228,35 @@ plusButton.Activated:Connect(function()
 	openWindow(donateWindow)
 end)
 goalButton.Activated:Connect(function()
-	openWindow(shopWindow)
+	for _, def in ipairs(chairDefs) do -- открываем на том мире, где продаётся следующее кресло
+		if def.Rank > bestRank() and def.Pass == "" then
+			return openShop(def.World)
+		end
+	end
+	openShop()
 end)
 
 -- Пропуск: первое нажатие спрашивает, второе тратит. Если пропусков нет, предлагаем купить
-local skipAskedAt = -10
-skipUI.button.Activated:Connect(function()
-	if (player:GetAttribute("Skips") or 0) > 0 then
-		if os.clock() - skipAskedAt < 4 then
-			skipAskedAt = -10
-			net.SkipStage:FireServer()
+do
+	local skipAskedAt = -10
+	skipUI.button.Activated:Connect(function()
+		if (player:GetAttribute("Skips") or 0) > 0 then
+			if os.clock() - skipAskedAt < 4 then
+				skipAskedAt = -10
+				net.SkipStage:FireServer()
+			else
+				skipAskedAt = os.clock()
+				showToast("Press again to skip this stage", "good")
+			end
+		elseif robuxByKey.skip1 and not robuxByKey.skip1.Test and currentStage() < worlds[currentWorld()].total - 1 then
+			buyRobux(robuxByKey.skip1)
+		elseif robuxByKey.skip1 then
+			openWindow(donateWindow)
 		else
-			skipAskedAt = os.clock()
-			showToast("Press again to skip this stage", "good")
+			showToast("No skips left. Look for them in gifts!", "bad")
 		end
-	elseif robuxByKey.skip1 and not robuxByKey.skip1.Test and currentStage() < TOTAL - 1 then
-		buyRobux(robuxByKey.skip1)
-	elseif robuxByKey.skip1 then
-		openWindow(donateWindow)
-	else
-		showToast("No skips left. Look for them in gifts!", "bad")
-	end
-end)
+	end)
+end
 
 player.AttributeChanged:Connect(function()
 	updateShop()
@@ -2120,7 +2298,9 @@ do
 		end)
 	end
 	local function watchSign(o)
-		if o:IsA("TextLabel") then
+		if signs[o] then
+			return -- трасса мира вернулась на место, эти таблички уже знакомы
+		elseif o:IsA("TextLabel") then
 			signs[o] = {}
 			watchText(o, "Text")
 		elseif o:IsA("ProximityPrompt") then
@@ -2155,64 +2335,74 @@ do
 	end
 	Workspace.DescendantAdded:Connect(watchSign)
 	Workspace.DescendantRemoving:Connect(function(o)
-		signs[o] = nil
+		if signs[o] then
+			task.defer(function() -- спрятанная трасса другого мира остаётся в игре, её таблички не забываем
+				if not o:IsDescendantOf(game) then
+					signs[o] = nil
+				end
+			end)
+		end
 	end)
 end
 
 ----------------------------------------------------------------
 -- Обновление надписей каждый кадр
 ----------------------------------------------------------------
-local shownStage, shownBest = nil, nil
-local slowTimer = 0
-RunService.Heartbeat:Connect(function(dt)
-	local stage = currentStage()
-	local inLobby = currentLocation() == 0
-	local pct = TOTAL > 0 and math.clamp(stage / TOTAL, 0, 1) or 0
-	if stage ~= shownStage then
-		-- полоса плавно доезжает до нового значения, флаг подпрыгивает
-		progressFill.Visible = pct > 0
-		tween(progressFill, { Size = UDim2.fromScale(pct, 1) }, shownStage and 0.6 or 0)
-		if shownStage and stage > shownStage then
-			pop(finishFlagScale)
+do
+	local shownStage, shownBest = nil, nil
+	local slowTimer = 0
+	RunService.Heartbeat:Connect(function(dt)
+		local stage = currentStage()
+		local inLobby = currentLocation() == 0
+		local world = currentWorld()
+		local total = worlds[world].total
+		local pct = math.clamp(stage / total, 0, 1)
+		if stage + world * 1000 ~= shownStage then
+			-- полоса плавно доезжает до нового значения, флаг подпрыгивает
+			progressFill.Visible = pct > 0
+			tween(progressFill, { Size = UDim2.fromScale(pct, 1) }, shownStage and 0.6 or 0)
+			if shownStage and stage + world * 1000 > shownStage then
+				pop(finishFlagScale)
+			end
+			shownStage = stage + world * 1000
+			local zone = math.min(math.ceil(total / ZONE_LENGTH), stage // ZONE_LENGTH + 1)
+			setText(progressText, { "Zone %d  ·  Stage %d of %d", zone, stage, total })
 		end
-		shownStage = stage
-		local zone = math.min(math.ceil(TOTAL / ZONE_LENGTH), stage // ZONE_LENGTH + 1)
-		setText(progressText, { "Zone %d  ·  Stage %d of %d", zone, stage, TOTAL })
-	end
-	checkpointUI.button.Visible = not inLobby
-	lobbyUI.button.Visible = not inLobby
-	skipUI.button.Visible = not inLobby
-	local skips = player:GetAttribute("Skips") or 0
-	skipCount.Text = (skips == 0 and robuxByKey.skip1) and "+" or tostring(skips)
+		checkpointUI.button.Visible = not inLobby
+		lobbyUI.button.Visible = not inLobby
+		skipUI.button.Visible = not inLobby
+		local skips = player:GetAttribute("Skips") or 0
+		skipCount.Text = (skips == 0 and robuxByKey.skip1) and "+" or tostring(skips)
 
-	-- секундомер виден только на трассе
-	local started = player:GetAttribute("RunStart")
-	timerWatch.Visible = not inLobby
-	timerLabel.Visible = not inLobby
-	if started then
-		timerLabel.Text = formatTime(math.max(0, Workspace:GetServerTimeNow() - started))
-	else
-		timerLabel.Text = stage == 0 and "0:00.00" or "-:--"
-	end
-	local best = player:GetAttribute("BestTime") or 0
-	bestLabel.Visible = not (inLobby and touch) -- на телефоне в лобби надпись висела бы посреди экрана
-	if best ~= shownBest then
-		shownBest = best
-		setText(bestLabel, best > 0 and { "Best  %s", formatTime(best) } or "No record yet")
-	end
-
-	updateCoins()
-	updateCups()
-
-	slowTimer += dt
-	if slowTimer > 0.25 then
-		slowTimer = 0
-		updateGifts()
-		if openedWindow == dailyWindow then
-			updateDaily()
+		-- секундомер виден только на трассе
+		local started = player:GetAttribute("RunStart")
+		timerWatch.Visible = not inLobby
+		timerLabel.Visible = not inLobby
+		if started then
+			timerLabel.Text = formatTime(math.max(0, Workspace:GetServerTimeNow() - started))
+		else
+			timerLabel.Text = stage == 0 and "0:00.00" or "-:--"
 		end
-	end
-end)
+		local best = player:GetAttribute("BestTime") or 0
+		bestLabel.Visible = not (inLobby and touch) -- на телефоне в лобби надпись висела бы посреди экрана
+		if best ~= shownBest then
+			shownBest = best
+			setText(bestLabel, best > 0 and { "Best  %s", formatTime(best) } or "No record yet")
+		end
+
+		updateCoins()
+		updateCups()
+
+		slowTimer += dt
+		if slowTimer > 0.25 then
+			slowTimer = 0
+			updateGifts()
+			if openedWindow == dailyWindow then
+				updateDaily()
+			end
+		end
+	end)
+end
 
 local floorOffset = 3 -- от центра персонажа до пола
 
@@ -2224,10 +2414,10 @@ local floorOffset = 3 -- от центра персонажа до пола
 do
 	local RANGE = 520 -- двигаем только то, что ближе к камере: трасса длинная, телефону так легче
 	local WARN_COLOR = rgb(255, 90, 90)
-	local movers = {}
+	local moversOf = {} -- [мир] = { всё, что движется на его трассе }
 	local LISTS = { Bouncer = track.bouncers, Cannon = track.cannons, Boost = track.boosts, Vent = track.vents, Charger = track.chargers }
 
-	local function register(p)
+	local function register(p, world)
 		if not p:IsA("BasePart") then return end
 		local kind = p:GetAttribute("Kind")
 		if not kind then return end
@@ -2261,14 +2451,31 @@ do
 			addRider(child)
 		end
 		p.ChildAdded:Connect(addRider)
-		table.insert(LISTS[kind] or movers, m)
+		m.world = world
+		table.insert(LISTS[kind] or moversOf[world], m)
 	end
-	for _, folder in ipairs({ hazardsFolder, moversFolder }) do
-		for _, p in ipairs(folder:GetDescendants()) do
-			register(p)
+	for world, w in ipairs(worlds) do
+		moversOf[world] = {}
+		for _, folder in ipairs({ w.hazards, w.movers }) do
+			for _, p in ipairs(folder:GetDescendants()) do
+				register(p, world)
+			end
 		end
-		folder.DescendantAdded:Connect(register)
 	end
+
+	-- На экране только та трасса, где игрок: остальные лежат в ReplicatedStorage и не нагружают телефон.
+	-- Прячется только у этого игрока, у других всё на месте. В лобби за дверями видна трасса Мира 1
+	local function showWorld()
+		local shown = worlds[currentLocation()] or worlds[1]
+		for _, w in ipairs(worlds) do
+			local parent = w == shown and Workspace or ReplicatedStorage
+			if w.folder.Parent ~= parent then
+				w.folder.Parent = parent
+			end
+		end
+	end
+	showWorld()
+	player:GetAttributeChangedSignal("Location"):Connect(showWorld)
 
 	local function place(m, cf)
 		m.part.CFrame = cf
@@ -2302,29 +2509,22 @@ do
 
 	-- Открыта ли игроку зона: есть нужное кресло или любое сильнее
 	local zoneChairs = {}
-	for i, cfg in ipairs(sortedList("Zones")) do
-		zoneChairs[i] = chairById[cfg:GetAttribute("Chair") or ""] or chairDefs[1]
+	for _, cfg in ipairs(sortedList("Zones")) do
+		zoneChairs[cfg:GetAttribute("World") .. "/" .. cfg:GetAttribute("Zone")] = chairById[cfg:GetAttribute("Chair") or ""]
 	end
-	function track.zoneChair(zone)
-		return zoneChairs[zone] or chairDefs[1]
+	function track.zoneChair(world, zone)
+		return zoneChairs[world .. "/" .. zone] or chairDefs[1]
 	end
-	local best, bestOf = 0, nil -- номер сильнейшего кресла игрока и для какого списка он посчитан
-	function track.zoneOpen(zone)
-		local list = player:GetAttribute("OwnedChairs")
-		if list ~= bestOf then
-			best, bestOf = 0, list
-			for id in pairs(ownedSet()) do
-				best = math.max(best, chairById[id] and chairById[id].Order or 0)
-			end
-		end
-		return best >= track.zoneChair(zone).Order
+	function track.zoneOpen(world, zone)
+		return bestRank() >= track.zoneChair(world, zone).Rank
 	end
 
 	-- всё, что запустил сам игрок, возвращается в начало: после падения и на новом этапе
 	function track.reset()
-		for _, m in ipairs(movers) do
+		for _, m in ipairs(moversOf[currentWorld()]) do
 			m.startedAt = nil
 			m.touchedAt = nil
+			m.brokenAt = nil
 		end
 	end
 
@@ -2480,7 +2680,7 @@ do
 	end
 	-- Ворота зоны: уходят под землю, когда у игрока есть нужное кресло
 	function MOVE.ZoneDoor(m, _, _, _, me, dt)
-		local isOpen = track.zoneOpen(m.zone)
+		local isOpen = track.zoneOpen(m.world, m.zone)
 		m.part.CanCollide = not isOpen
 		if m.part.Name ~= "ZoneDoor" then return end
 		m.k = math.clamp(m.k + (isOpen and 1.6 or -3) * dt, 0, 1)
@@ -2495,26 +2695,168 @@ do
 		end
 	end
 
+	-- ЛОВУШКИ МИРА 2
+	-- Шкафчик или перчатка: прячется сбоку, дрожит, вылетает на дорогу и уезжает обратно
+	function MOVE.Piston(m, _, clock, u)
+		local out, shake = 0, 0
+		if u >= 0.38 and u < 0.52 then
+			shake = math.sin(clock * 60) * 0.25
+		elseif u >= 0.52 and u < 0.6 then
+			out = (u - 0.52) / 0.08
+		elseif u >= 0.6 and u < 0.78 then
+			out = 1
+		elseif u >= 0.78 and u < 0.95 then
+			out = 1 - (u - 0.78) / 0.17
+		end
+		place(m, m.base + m.side * (m.forward * m.dist * out + shake))
+	end
+	-- Мяч скачет навстречу; в начале и в конце пути полупрозрачный и не опасный
+	function MOVE.Bounce(m, _, _, u)
+		local active = u > 0.04 and u < 0.96
+		track.off[m.part] = not active
+		if m.gone == active then
+			m.gone = not active
+			fade(m, active and 0 or 0.7)
+		elseif m.gone == nil then
+			m.gone = not active
+		end
+		local path = m.dist * u
+		local height = m.amp * math.abs(math.sin(math.pi * m.rise * u))
+		place(m, (m.base - m.ahead * path + Vector3.new(0, height, 0)) * CFrame.Angles(0, 0, path / 4))
+	end
+	-- Сова: зелёный — едь, жёлтый — готовься, красный — замри. Фонари, глаза и невидимая зона живут по одним часам
+	function MOVE.Watcher(m, _, _, u, me)
+		local state = u < m.onFrac and 1 or u < m.onFrac + m.hold and 2 or 3
+		if m.part.Name ~= "WatchZone" then
+			if m.shown ~= state then
+				m.shown = state
+				m.part.Color = state == 1 and rgb(80, 230, 110) or state == 2 and rgb(255, 215, 60) or rgb(255, 55, 65)
+			end
+			return
+		end
+		local inside = me and math.abs(me.x) < m.half.X and math.abs(me.z) < m.half.Z
+		if inside and state ~= m.shown then
+			track.beep(state)
+		end
+		m.shown = inside and state or nil
+		-- у красного есть треть секунды форы: кресло не останавливается мгновенно
+		if inside and state == 3 and (u - m.onFrac - m.hold) * m.period > 0.35 and me.speed > 5 then
+			track.hit()
+		end
+	end
+	-- Танцпол: горит один цвет, потом остальные плитки проваливаются
+	local DANCE = { 1, 3, 2, 4, 1, 4, 2, 3, 1, 2, 4, 3 }
+	function MOVE.Disco(m, now, _, u)
+		local safe = DANCE[math.floor(now / m.period) % #DANCE + 1] == m.zone
+		local here = safe or u < m.onFrac
+		m.part.CanCollide = here
+		m.part.Material = safe and Enum.Material.Neon or Enum.Material.SmoothPlastic
+		local hidden = here and (not safe and (m.onFrac - u) * m.period < 0.6 and math.floor(now * 10) % 2 == 0 and 0.45 or 0) or 0.9
+		if hidden ~= m.hidden then
+			m.hidden = hidden
+			fade(m, hidden)
+		end
+	end
+	-- Пузырь поднимается с пола до самого верха и лопается
+	function MOVE.Bubble(m, _, _, u)
+		local alive = u < m.onFrac
+		local k = math.min(1, u / m.onFrac)
+		m.part.CanCollide = alive
+		if alive ~= m.alive then
+			m.alive = alive
+			fade(m, alive and 0 or 1)
+		end
+		place(m, m.base + Vector3.new(0, m.rise * k, 0))
+	end
+	-- Страница: лежит, дрожит и переворачивается
+	function MOVE.Flip(m, _, clock, u)
+		local flat = u < m.onFrac
+		m.part.CanCollide = flat
+		local angle = 0
+		if not flat then
+			local k = (u - m.onFrac) / (1 - m.onFrac)
+			angle = 2 * math.pi * k * k * (3 - 2 * k)
+		elseif (m.onFrac - u) * m.period < 0.5 then
+			angle = math.sin(clock * 40) * 0.02
+		end
+		place(m, m.base * CFrame.Angles(0, 0, angle))
+	end
+	-- Автобус: трогается, когда игрок сел на крышу, и везёт его до другого берега
+	function MOVE.Ride(m, _, clock, _, me)
+		local t = m.startedAt and clock - m.startedAt or 0
+		local path = math.clamp((t - 0.7) * m.speed, 0, m.dist)
+		local on = false
+		if me then
+			local x = me.x - path
+			on = math.abs(x) < m.half.X + 1 and math.abs(me.z) < m.half.Z + 1 and me.y > m.half.Y - 1.5 and me.y < 45
+			if on and me.grounded and not m.startedAt then
+				m.startedAt = clock
+			elseif m.startedAt and not on and path > 12 and me.x < m.half.X + 4 then
+				m.startedAt = nil -- уехал без игрока: возвращается
+				path = 0
+			end
+		end
+		local moving = m.startedAt ~= nil and path > 0 and path < m.dist
+		local velocity = moving and m.ahead * m.speed or Vector3.zero
+		place(m, m.base + m.ahead * path)
+		m.part.AssemblyLinearVelocity = velocity
+		-- в прыжке автобус продолжает везти игрока: раздел УМЕНИЯ сдвигает его вместе с крышей
+		if on and m.startedAt then
+			track.ride = { velocity = velocity, untilTime = clock + 0.1 }
+		end
+	end
+	-- Стена из книг: рывок тараном разбивает её, книги разлетаются
+	local function scatter(m, t) -- t — сколько секунд назад разбили
+		for i, r in ipairs(m.riders) do
+			local spread = Vector3.new(22 + i * 7 % 26, 10 + i * 5 % 17, (i * 13 % 37) - 18)
+			local offset = m.ahead * (spread.X * t) + m.side * (spread.Z * t) + Vector3.new(0, spread.Y * t - 40 * t * t, 0)
+			r.part.CFrame = (m.base * r.offset + offset) * CFrame.Angles(t * (i % 5 - 2) * 3, t * 2, t * (i % 3 - 1) * 4)
+			r.part.Transparency = r.clear + (1 - r.clear) * math.clamp(t / 0.9, 0, 1)
+		end
+	end
+	function MOVE.Ram(m, _, clock, _, me)
+		if me and not m.brokenAt and me.x > -7 and me.x < 5 then
+			if track.ramming and track.ramming() then
+				m.brokenAt = clock
+				if #m.riders > 0 then
+					track.smash(m.base.Position)
+				end
+			elseif #m.riders > 0 and me.x > -4 and clock - (track.ramHintAt or -9) > 5 then
+				track.ramHintAt = clock
+				showToast(touch and "Dash into the books: tap the lightning bolt!" or "Dash into the books: press Q!", "good")
+			end
+		end
+		m.part.CanCollide = m.brokenAt == nil
+		if m.brokenAt then
+			m.whole = false
+			if clock - m.brokenAt < 1.1 then
+				scatter(m, clock - m.brokenAt)
+			end
+		elseif m.whole == false then
+			m.whole = true
+			place(m, m.base)
+			fade(m, 0)
+		end
+	end
+
 	-- Монетки: крутятся на ближайших этапах, подбираются сами
-	local coins = {} -- [этап] = { монетки }
+	local coinsOf = {} -- [мир][этап] = { монетки }
 	local coinSound = Instance.new("Sound")
 	coinSound.Name = "CoinSound"
 	coinSound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
 	coinSound.Volume = 0.35
 	coinSound.Parent = SoundService
 	local coinStreak, coinAt = 0, 0
-	local function registerCoin(p)
-		local stage = p:GetAttribute("Stage")
-		if not stage then return end
-		coins[stage] = coins[stage] or {}
-		table.insert(coins[stage], { part = p, base = p.CFrame, index = p:GetAttribute("Index") or 0, taken = false })
-	end
-	do
-		local folder = course:WaitForChild("Coins")
-		for _, p in ipairs(folder:GetChildren()) do
-			registerCoin(p)
+	for world, w in ipairs(worlds) do
+		local coins = {}
+		coinsOf[world] = coins
+		for _, p in ipairs(w.coins:GetChildren()) do
+			local stage = p:GetAttribute("Stage")
+			if stage then
+				coins[stage] = coins[stage] or {}
+				table.insert(coins[stage], { part = p, base = p.CFrame, index = p:GetAttribute("Index") or 0, taken = false })
+			end
 		end
-		folder.ChildAdded:Connect(registerCoin)
 	end
 	local function showCoin(coin, visible)
 		coin.part.Transparency = visible and 0 or 1
@@ -2524,11 +2866,22 @@ do
 			end
 		end
 	end
+	local function putCoin(coin, cf)
+		coin.part.CFrame = cf
+		for _, inner in ipairs(coin.part:GetChildren()) do
+			if inner:IsA("BasePart") then
+				inner.CFrame = cf
+			end
+		end
+	end
 	local coinStage = nil
+	local flying = {} -- монетки, которые магнит тянет к игроку
 	local function updateCoins3D(clock, stage, position)
-		if stage ~= coinStage then
+		local coins = coinsOf[currentWorld()]
+		if stage + currentWorld() * 1000 ~= coinStage then
 			-- на новом этапе монетки лежат заново, а позади их уже нет
-			coinStage = stage
+			coinStage = stage + currentWorld() * 1000
+			table.clear(flying)
 			for s, list in pairs(coins) do
 				for _, coin in ipairs(list) do
 					coin.taken = false
@@ -2540,15 +2893,15 @@ do
 			for _, coin in ipairs(coins[s] or {}) do
 				if not coin.taken then
 					local cf = CFrame.new(coin.base.Position + Vector3.new(0, math.sin(clock * 2.5 + coin.index) * 0.3, 0)) * CFrame.Angles(0, clock * 3 + coin.index * 0.5, 0)
-					coin.part.CFrame = cf
-					for _, inner in ipairs(coin.part:GetChildren()) do
-						if inner:IsA("BasePart") then
-							inner.CFrame = cf
-						end
-					end
-					if s == stage + 1 and position and (coin.base.Position - position).Magnitude < 5.5 then
+					putCoin(coin, cf)
+					local distance = s == stage + 1 and position and (coin.base.Position - position).Magnitude or math.huge
+					if distance < (myChair().Magnet and 19 or 5.5) then
 						coin.taken = true
-						showCoin(coin, false)
+						if distance > 7 then
+							table.insert(flying, { coin = coin, at = clock })
+						else
+							showCoin(coin, false)
+						end
 						net.TakeCoin:FireServer(s, coin.index)
 						coinStreak = clock - coinAt < 1.2 and math.min(coinStreak + 1, 8) or 0
 						coinAt = clock
@@ -2556,6 +2909,16 @@ do
 						coinSound:Play()
 					end
 				end
+			end
+		end
+		for i = #flying, 1, -1 do
+			local f = flying[i]
+			local k = (clock - f.at) / 0.28
+			if k >= 1 or not position then
+				showCoin(f.coin, false)
+				table.remove(flying, i)
+			else
+				putCoin(f.coin, CFrame.new(f.coin.base.Position:Lerp(position, k * k)) * CFrame.Angles(0, clock * 12, 0))
 			end
 		end
 	end
@@ -2573,13 +2936,14 @@ do
 			track.reset()
 		end
 		local grounded = hum ~= nil and hum.FloorMaterial ~= Enum.Material.Air
-		for _, m in ipairs(movers) do
+		local speed = hrp and (hrp.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude or 0
+		for _, m in ipairs(moversOf[currentWorld()]) do
 			local away = m.base.Position - eye
 			if away.X * away.X + away.Z * away.Z < RANGE * RANGE then
 				local me = nil
 				if position and m.stage == stage + 1 or position and m.kind == "ZoneDoor" and m.stage == stage then
 					local d = position - m.base.Position
-					me = { x = d:Dot(m.ahead), z = d:Dot(m.side), y = d.Y - floorOffset, grounded = grounded }
+					me = { x = d:Dot(m.ahead), z = d:Dot(m.side), y = d.Y - floorOffset, grounded = grounded, speed = speed }
 				end
 				MOVE[m.kind](m, now, clock, (now / m.period + m.phase) % 1, me, dt)
 			end
@@ -2606,7 +2970,13 @@ end
 local onShieldHit = nil       -- что показать, когда щит сработал (задаётся в разделе УМЕНИЯ)
 local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Include
-overlap.FilterDescendantsInstances = { hazardsFolder }
+do
+	local list = {}
+	for _, w in ipairs(worlds) do
+		table.insert(list, w.hazards)
+	end
+	overlap.FilterDescendantsInstances = list
+end
 
 local function flash()
 	flashFrame.Visible = true
@@ -2674,6 +3044,23 @@ end
 
 checkpointButton.Activated:Connect(respawn)
 
+-- Игрока задело: щит тратит заряд, без щита — назад на чекпоинт
+function track.hit()
+	if respawning or os.clock() < shield.safeUntil then return end
+	if shield.left() <= 0 then
+		respawn()
+		return
+	end
+	if shield.spent == 0 then
+		shield.backAt = os.clock() + myChair().ShieldCooldown
+	end
+	shield.spent += 1
+	shield.safeUntil = os.clock() + shield.hold
+	if onShieldHit then
+		onShieldHit()
+	end
+end
+
 RunService.Heartbeat:Connect(function()
 	if respawning then return end
 	local char = player.Character
@@ -2691,18 +3078,7 @@ RunService.Heartbeat:Connect(function()
 	if hitbox and hitbox.Parent and os.clock() > shield.safeUntil then
 		for _, p in ipairs(Workspace:GetPartsInPart(hitbox, overlap)) do
 			if not track.off[p] then
-				if shield.left() > 0 then
-					if shield.spent == 0 then
-						shield.backAt = os.clock() + myChair().ShieldCooldown
-					end
-					shield.spent += 1
-					shield.safeUntil = os.clock() + shield.hold
-					if onShieldHit then
-						onShieldHit()
-					end
-				else
-					respawn()
-				end
+				track.hit()
 				return
 			end
 		end
@@ -2847,8 +3223,8 @@ do
 		end)
 	end
 
-	-- ДВОЙНОЙ ПРЫЖОК: новое нажатие прыжка в воздухе
-	local usedDoubleJump = false
+	-- ПРЫЖКИ В ВОЗДУХЕ: новое нажатие прыжка. У двойного прыжка один такой, у тройного два
+	local airJumps = 0 -- сколько уже потрачено
 	local airSince = 0
 	local lastPush = 0 -- когда последний раз подбросило
 	local pushPower = 0
@@ -2860,12 +3236,13 @@ do
 	end
 	local function tryDoubleJump()
 		local hum, hrp = body()
-		if not hum or not myChair().DoubleJump or usedDoubleJump then return end
+		local def = myChair()
+		if not hum or airJumps >= (def.Triple and 2 or def.DoubleJump and 1 or 0) then return end
 		if hum.FloorMaterial ~= Enum.Material.Air or os.clock() - airSince < 0.12 then return end
-		usedDoubleJump = true
+		airJumps += 1
 		push(hum, hrp, hum.JumpPower, Enum.HumanoidStateType.Jumping)
-		ringEffect(hrp, rgb(150, 255, 170))
-		playSound(1.5)
+		ringEffect(hrp, airJumps == 2 and rgb(255, 190, 80) or rgb(150, 255, 170))
+		playSound(1.2 + airJumps * 0.3)
 	end
 
 	-- ПОЛЁТ из пушки или от двери: скорость вперёд держим сами, чтобы долетел, даже если ничего не нажимать
@@ -2874,7 +3251,7 @@ do
 		push(hum, hrp, velocity.Y, Enum.HumanoidStateType.Freefall)
 		flight.velocity = Vector3.new(velocity.X, 0, velocity.Z)
 		flight.startedAt, flight.untilTime = os.clock(), os.clock() + seconds
-		usedDoubleJump = false
+		airJumps = 0
 	end
 	function track.bump(dir)
 		local hum, hrp = body()
@@ -2906,6 +3283,32 @@ do
 	end
 	dashUI.button.Activated:Connect(tryDash)
 
+	-- ТАРАН: рывок ещё чуть-чуть «помнит» себя, чтобы стена сломалась, даже если в неё уже упёрлись
+	function track.ramming()
+		return myChair().Ram and os.clock() < dashUntil + 0.1
+	end
+	function track.smash()
+		local _, hrp = body()
+		if hrp then
+			ringEffect(hrp, rgb(255, 235, 120))
+			playSound(0.35)
+		end
+	end
+	function track.beep(state) -- сова сменила цвет: 1 зелёный, 2 жёлтый, 3 красный
+		playSound(state == 1 and 1.9 or state == 2 and 1.3 or 0.6)
+	end
+
+	-- ПЛАНИРОВАНИЕ: пока прыжок зажат, кресло падает медленно
+	local glide = {
+		fall = 13,    -- быстрее этого не падаем
+		held = false, -- палец на кнопке прыжка (телефон)
+		on = false,
+	}
+	function glide.wanted()
+		return glide.held or UserInputService:IsKeyDown(Enum.KeyCode.Space)
+			or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA)
+	end
+
 	UserInputService.InputBegan:Connect(function(input)
 		if UserInputService:GetFocusedTextBox() then return end -- игрок пишет в чат
 		if input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonX then
@@ -2921,8 +3324,12 @@ do
 			if o.Name == "JumpButton" and o:IsA("GuiObject") then
 				o.InputBegan:Connect(function(input)
 					if input.UserInputType == Enum.UserInputType.Touch then
+						glide.held = true
 						tryDoubleJump()
 					end
+				end)
+				o.InputEnded:Connect(function()
+					glide.held = false
 				end)
 			end
 		end
@@ -2951,9 +3358,12 @@ do
 	local function onEquip()
 		local def = myChair()
 		local hints = {
-			{ def.DoubleJump, "Double jump: press jump again in the air" },
-			{ def.Dash, touch and "Dash: tap the lightning bolt" or "Dash: press Q" },
+			{ def.DoubleJump and not def.Triple, "Double jump: press jump again in the air" },
+			{ def.Dash and def.World == 1, touch and "Dash: tap the lightning bolt" or "Dash: press Q" },
 			{ def.Shield > 0, { "The shield blocks a hit and recharges in %d seconds", def.ShieldCooldown } },
+			{ def.Ram and def.World > 1, touch and "Your dash breaks book walls: tap the lightning bolt" or "Your dash breaks book walls: press Q" },
+			{ def.Glide, "Hold jump in the air to glide" },
+			{ def.Triple, "Triple jump: you can jump twice more in the air" },
 		}
 		task.spawn(function()
 			for i, hint in ipairs(hints) do
@@ -2995,7 +3405,7 @@ do
 		if hum.FloorMaterial ~= Enum.Material.Air then
 			airSince = now
 			if now - lastPush > 0.2 then
-				usedDoubleJump = false
+				airJumps = 0
 			end
 		end
 		local v = hrp.AssemblyLinearVelocity
@@ -3021,7 +3431,7 @@ do
 			for _, m in ipairs(track.bouncers) do
 				if over(m) then
 					push(hum, hrp, m.power, Enum.HumanoidStateType.Freefall)
-					usedDoubleJump = false
+					airJumps = 0
 					ringEffect(hrp, m.color)
 					playSound(1.15)
 					break
@@ -3054,6 +3464,29 @@ do
 				playSound(1.7)
 				pop(shieldUI.scale)
 			end
+		end
+		-- планируем: падаем не быстрее glide.fall
+		if hum.FloorMaterial ~= Enum.Material.Air then
+			glide.on = false
+		elseif def.Glide and v.Y < -glide.fall and glide.wanted() then
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, -glide.fall, v.Z)
+			if not glide.on then
+				glide.on = true
+				ringEffect(hrp, WHITE)
+				playSound(1.8)
+			end
+		end
+		-- прыгнул на едущем автобусе: летим вместе с ним, крыша не уезжает из-под колёс
+		local ride = track.ride
+		if ride and now < ride.untilTime and hum.FloorMaterial == Enum.Material.Air then
+			local along = hrp.AssemblyLinearVelocity
+			if not track.rideAir and along:Dot(ride.velocity) > ride.velocity:Dot(ride.velocity) * 0.8 then
+				hrp.AssemblyLinearVelocity = along - ride.velocity -- скорость автобуса добавим сами
+			end
+			track.rideAir = true
+			hrp.CFrame += ride.velocity * dt
+		else
+			track.rideAir = false
 		end
 		-- вентиляторы держат в воздухе у верхнего края потока
 		for _, m in ipairs(track.vents) do
@@ -3296,21 +3729,31 @@ end)
 ----------------------------------------------------------------
 do
 	local Lighting = game:GetService("Lighting")
-	local LOOKS = { -- время, яркость, свет в тени, цвет дымки, оттенок
-		[0] = { 13, 2.5, rgb(150, 150, 165), rgb(205, 228, 255), rgb(255, 255, 255) }, -- лобби
-		{ 13, 2.5, rgb(150, 150, 165), rgb(205, 228, 255), rgb(255, 255, 255) },       -- ресепшн: ясный день
-		{ 9.2, 2.6, rgb(160, 155, 160), rgb(255, 240, 205), rgb(255, 250, 238) },      -- опенспейс: солнечное утро
-		{ 16.2, 2.3, rgb(160, 145, 135), rgb(255, 214, 170), rgb(255, 240, 222) },     -- склад: тёплый вечер
-		{ 20.5, 1.6, rgb(135, 130, 190), rgb(70, 65, 140), rgb(228, 228, 255) },       -- серверная: ночь и неон
-		{ 17.75, 2.2, rgb(170, 140, 165), rgb(255, 170, 190), rgb(255, 232, 238) },    -- крыша: закат
+	local LOBBY_LOOK = { 13, 2.5, rgb(150, 150, 165), rgb(205, 228, 255), rgb(255, 255, 255) } -- время, яркость, свет в тени, цвет дымки, оттенок
+	local LOOKS = {
+		{ -- Мир 1
+			LOBBY_LOOK,                                                                 -- ресепшн: ясный день
+			{ 9.2, 2.6, rgb(160, 155, 160), rgb(255, 240, 205), rgb(255, 250, 238) },   -- опенспейс: солнечное утро
+			{ 16.2, 2.3, rgb(160, 145, 135), rgb(255, 214, 170), rgb(255, 240, 222) },  -- склад: тёплый вечер
+			{ 20.5, 1.6, rgb(135, 130, 190), rgb(70, 65, 140), rgb(228, 228, 255) },    -- серверная: ночь и неон
+			{ 17.75, 2.2, rgb(170, 140, 165), rgb(255, 170, 190), rgb(255, 232, 238) }, -- крыша: закат
+		},
+		{ -- Мир 2
+			{ 8.6, 2.5, rgb(155, 155, 165), rgb(255, 236, 200), rgb(255, 250, 240) },   -- коридор: утро перед уроками
+			{ 13, 2.6, rgb(150, 155, 165), rgb(200, 230, 255), rgb(255, 255, 255) },    -- класс: полдень
+			{ 14.5, 2.2, rgb(140, 165, 155), rgb(175, 240, 205), rgb(236, 255, 242) },  -- лаборатория: зелёный пар
+			{ 16.6, 2.3, rgb(165, 145, 130), rgb(255, 200, 150), rgb(255, 240, 225) },  -- спортзал: тёплый вечер
+			{ 21, 1.7, rgb(150, 120, 190), rgb(105, 50, 140), rgb(242, 226, 255) },     -- выпускной: ночь и огни
+		},
 	}
 	local shownLook = nil
 	local function updateLight()
-		local index = currentLocation() == 0 and 0 or math.clamp(currentStage() // ZONE_LENGTH + 1, 1, #LOOKS)
+		local looks = LOOKS[currentLocation()]
+		local index = looks and looks[math.clamp(currentStage() // ZONE_LENGTH + 1, 1, #looks)] or LOBBY_LOOK
 		if index == shownLook then return end
 		local time = shownLook and 3 or 0
 		shownLook = index
-		local look = LOOKS[index]
+		local look = index
 		tween(Lighting, { ClockTime = look[1], Brightness = look[2], OutdoorAmbient = look[3] }, time)
 		local air, colors = Lighting:FindFirstChild("ChairObbyAir"), Lighting:FindFirstChild("ChairObbyColors")
 		if air then
@@ -3329,10 +3772,16 @@ end
 -- Значки миров над дверями и большие офисные вещи у трассы медленно крутятся
 ----------------------------------------------------------------
 local spinners = {}
-for _, folder in ipairs({ lobby, course:WaitForChild("Decor") }) do
-	for _, d in ipairs(folder:GetDescendants()) do
-		if d:IsA("Model") and d:GetAttribute("SpinSpeed") then
-			table.insert(spinners, { model = d, pivot = d:GetPivot(), speed = math.rad(d:GetAttribute("SpinSpeed")) })
+do
+	local folders = { lobby }
+	for _, w in ipairs(worlds) do
+		table.insert(folders, w.decor)
+	end
+	for _, folder in ipairs(folders) do
+		for _, d in ipairs(folder:GetDescendants()) do
+			if d:IsA("Model") and d:GetAttribute("SpinSpeed") then
+				table.insert(spinners, { model = d, pivot = d:GetPivot(), speed = math.rad(d:GetAttribute("SpinSpeed")) })
+			end
 		end
 	end
 end
