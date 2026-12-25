@@ -34,25 +34,26 @@ local CONFIG = {
 }
 
 -- Ежедневная награда: 7 дней подряд, потом по кругу. Пропустил день — начинаешь с первого.
--- Coins = монеты, Skips = пропуски этапов.
+-- Coins = монеты для новичка, Skips = пропуски этапов. Монеты умножаются на Packs лучшего кресла игрока (таблица CHAIRS):
+-- за неделю выходит примерно полцены следующего кресла, поэтому награда не мелочь ни в начале, ни в конце.
 local DAILY_REWARDS = {
-	{ Coins = 100 },
 	{ Coins = 200 },
-	{ Coins = 300 },
-	{ Skips = 1 },
 	{ Coins = 500 },
-	{ Coins = 800 },
-	{ Coins = 2000, Skips = 1 },
+	{ Coins = 1000 },
+	{ Skips = 1 },
+	{ Coins = 2000 },
+	{ Coins = 3000 },
+	{ Coins = 8000, Skips = 2 },
 }
 
--- Подарки за время в игре: счётчик минут каждый день начинается заново.
+-- Подарки за время в игре: счётчик минут каждый день начинается заново. Монеты тоже умножаются на Packs.
 local GIFTS = {
 	{ Minutes = 1, Coins = 50 },
-	{ Minutes = 3, Coins = 100 },
+	{ Minutes = 3, Coins = 150 },
 	{ Minutes = 6, Skips = 1 },
-	{ Minutes = 10, Coins = 250 },
-	{ Minutes = 15, Coins = 400 },
-	{ Minutes = 25, Coins = 800 },
+	{ Minutes = 10, Coins = 500 },
+	{ Minutes = 15, Coins = 1000 },
+	{ Minutes = 25, Coins = 2500 },
 }
 
 ----------------------------------------------------------------
@@ -88,13 +89,12 @@ local ROBUX_SHOP: { any } = {
 --   у кого есть любое кресло этого мира, того пускаем сразу).
 -- CoinRate — во сколько раз больше монет дают на трассе (кресла следующих миров тоже дороже).
 -- Finish — монеты за финиш, FirstFinish — разовый бонус за самое первое прохождение (тоже умножаются на CoinRate).
--- Packs — во сколько раз больше монет в подарках и наборах у тех, кому открыт этот мир: цены там выше.
 -- CourseVersion — поменял трассу? прибавь 1: старые этапы и рекорды этого мира обнулятся; Records — имя доски рекордов.
 local WORLDS: { any } = {
 	{ Name = "Office", CoinRate = 1, Color = Color3.fromRGB(60, 200, 90), Light = Color3.fromRGB(190, 245, 200), Icon = "office", Ready = true,
-		Finish = 3000, FirstFinish = 3000, Packs = 1, CourseVersion = 4, Records = "ChairObby_BestTimes_W1_v4" },
+		Finish = 3000, FirstFinish = 3000, CourseVersion = 4, Records = "ChairObby_BestTimes_W1_v4" },
 	{ Name = "School", CoinRate = 3, Color = Color3.fromRGB(80, 150, 255), Light = Color3.fromRGB(195, 220, 255), Icon = "school", Ready = true,
-		Chair = "gold", Finish = 8000, FirstFinish = 24000, Packs = 20, CourseVersion = 1, Records = "ChairObby_BestTimes_W2_v1" },
+		Chair = "gold", Finish = 8000, FirstFinish = 24000, CourseVersion = 1, Records = "ChairObby_BestTimes_W2_v1" },
 	{ Name = "Airport", CoinRate = 10, Color = Color3.fromRGB(255, 160, 40), Light = Color3.fromRGB(255, 225, 185), Icon = "airport" },
 	{ Name = "Skyscraper", CoinRate = 30, Color = Color3.fromRGB(180, 90, 255), Light = Color3.fromRGB(230, 205, 255), Icon = "skyscraper" },
 	{ Name = "Space", CoinRate = 100, Color = Color3.fromRGB(255, 70, 120), Light = Color3.fromRGB(255, 200, 215), Icon = "space" },
@@ -106,33 +106,35 @@ local WORLDS: { any } = {
 -- Shield — сколько ударов щит прощает подряд (ShieldCooldown — за сколько секунд возвращается один заряд, обычно 30).
 -- Умения кресел Мира 2: Triple — третий прыжок в воздухе, Ram — рывок пробивает стены, Glide — держишь прыжок и планируешь,
 -- Magnet — монетки летят к игроку.
+-- Packs — во сколько раз больше монет в наградах, подарках и наборах за Robux у хозяина этого кресла: чем дальше игрок,
+-- тем дороже кресла, и без этого награды стали бы копейками. Считается по лучшему из купленных кресел.
 -- Rank — сила кресла: ворота пускают кресло с таким же или большим числом. Поэтому «Комета» (6.5) сильнее первого
 -- кресла Школы, но слабее второго.
 local CHAIRS: { any } = {
-	{ Id = "basic", World = 1, Rank = 1, Style = "basic", Name = "Basic Chair", Price = 0, Speed = 20, Jump = 50, Coins = 1 },
-	{ Id = "boss", World = 1, Rank = 2, Style = "boss", Name = "Boss Chair", Price = 600, Speed = 23, Jump = 53, Coins = 1.5 },
-	{ Id = "gamer", World = 1, Rank = 3, Style = "gamer", Name = "Gaming Chair", Price = 6000, Speed = 27, Jump = 56, Coins = 2,
+	{ Id = "basic", World = 1, Rank = 1, Style = "basic", Name = "Basic Chair", Price = 0, Speed = 20, Jump = 50, Coins = 1, Packs = 1 },
+	{ Id = "boss", World = 1, Rank = 2, Style = "boss", Name = "Boss Chair", Price = 600, Speed = 23, Jump = 53, Coins = 1.5, Packs = 1 },
+	{ Id = "gamer", World = 1, Rank = 3, Style = "gamer", Name = "Gaming Chair", Price = 6000, Speed = 27, Jump = 56, Coins = 2, Packs = 2,
 		DoubleJump = true },
-	{ Id = "turbo", World = 1, Rank = 4, Style = "turbo", Name = "Turbo Chair", Price = 25000, Speed = 31, Jump = 59, Coins = 3,
+	{ Id = "turbo", World = 1, Rank = 4, Style = "turbo", Name = "Turbo Chair", Price = 25000, Speed = 31, Jump = 59, Coins = 3, Packs = 6,
 		DoubleJump = true, Dash = true },
-	{ Id = "gold", World = 1, Rank = 5, Style = "gold", Name = "Golden Throne", Price = 100000, Speed = 35, Jump = 62, Coins = 4,
+	{ Id = "gold", World = 1, Rank = 5, Style = "gold", Name = "Golden Throne", Price = 100000, Speed = 35, Jump = 62, Coins = 4, Packs = 20,
 		DoubleJump = true, Dash = true, Shield = 1 },
 	-- за Robux: Best = true значит скорость, прыжок и монеты считаются сами, чуть выше лучшего кресла за монеты
 	-- в ТОМ ЖЕ мире. В каждом мире своё сильнейшее кресло: в новом мире кресла могут быть лучше «Кометы»
-	{ Id = "comet", World = 1, Rank = 6.5, Style = "comet", Name = "Comet Chair", Price = 0, Pass = "comet", Best = true,
+	{ Id = "comet", World = 1, Rank = 6.5, Style = "comet", Name = "Comet Chair", Price = 0, Pass = "comet", Best = true, Packs = 40,
 		DoubleJump = true, Dash = true, DashCooldown = 2, Shield = 2, ShieldCooldown = 20, Ram = true },
 	-- Мир 2 · Школа
-	{ Id = "desk", World = 2, Rank = 6, Style = "desk", Name = "School Desk", Price = 150000, Speed = 36, Jump = 63, Coins = 4.5,
+	{ Id = "desk", World = 2, Rank = 6, Style = "desk", Name = "School Desk", Price = 150000, Speed = 36, Jump = 63, Coins = 4.5, Packs = 45,
 		DoubleJump = true, Dash = true, Shield = 1, Magnet = true, Ram = true },
-	{ Id = "plane", World = 2, Rank = 7, Style = "plane", Name = "Paper Plane", Price = 600000, Speed = 38, Jump = 64, Coins = 6,
+	{ Id = "plane", World = 2, Rank = 7, Style = "plane", Name = "Paper Plane", Price = 600000, Speed = 38, Jump = 64, Coins = 6, Packs = 110,
 		DoubleJump = true, Dash = true, DashCooldown = 3.5, Shield = 1, Magnet = true, Ram = true, Glide = true },
-	{ Id = "hoop", World = 2, Rank = 8, Style = "hoop", Name = "Basketball Chair", Price = 2000000, Speed = 39, Jump = 65, Coins = 7,
+	{ Id = "hoop", World = 2, Rank = 8, Style = "hoop", Name = "Basketball Chair", Price = 2000000, Speed = 39, Jump = 65, Coins = 7, Packs = 220,
 		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 3.5, Shield = 1, Magnet = true, Ram = true, Glide = true },
-	{ Id = "chem", World = 2, Rank = 9, Style = "chem", Name = "Chemist Chair", Price = 5000000, Speed = 40, Jump = 66, Coins = 8,
+	{ Id = "chem", World = 2, Rank = 9, Style = "chem", Name = "Chemist Chair", Price = 5000000, Speed = 40, Jump = 66, Coins = 8, Packs = 400,
 		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 3, Shield = 3, ShieldCooldown = 20, Magnet = true, Ram = true, Glide = true },
-	{ Id = "throne", World = 2, Rank = 10, Style = "throne", Name = "Principal's Throne", Price = 15000000, Speed = 41, Jump = 67, Coins = 10,
+	{ Id = "throne", World = 2, Rank = 10, Style = "throne", Name = "Principal's Throne", Price = 15000000, Speed = 41, Jump = 67, Coins = 10, Packs = 500,
 		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 2.5, Shield = 3, ShieldCooldown = 15, Magnet = true, Ram = true, Glide = true },
-	{ Id = "bus", World = 2, Rank = 11, Style = "bus", Name = "Rocket Bus", Price = 0, Pass = "bus", Best = true,
+	{ Id = "bus", World = 2, Rank = 11, Style = "bus", Name = "Rocket Bus", Price = 0, Pass = "bus", Best = true, Packs = 550,
 		DoubleJump = true, Triple = true, Dash = true, DashCooldown = 1.5, Shield = 4, ShieldCooldown = 12, Magnet = true, Ram = true, Glide = true },
 }
 do
@@ -460,6 +462,15 @@ local function worldsOpen(player, d)
 	return count
 end
 
+-- во сколько раз больше монет в наградах и наборах: по лучшему из своих кресел
+local function packScale(player, d)
+	local scale = 1
+	for _, c in ipairs(CHAIRS) do
+		if c.Packs > scale and ownsChair(player, d, c) then scale = c.Packs end
+	end
+	return scale
+end
+
 local function ownedString(player, d)
 	local list = {}
 	for _, c in ipairs(CHAIRS) do
@@ -536,7 +547,7 @@ local function refresh(player)
 	player:SetAttribute("Wins", wins)
 	player:SetAttribute("World", world)
 	player:SetAttribute("WorldsOpen", worldsOpen(player, d))
-	player:SetAttribute("PackScale", WORLDS[worldsOpen(player, d)].Packs)
+	player:SetAttribute("PackScale", packScale(player, d))
 	player:SetAttribute("Stage", here.Stage)
 	player:SetAttribute("BestTime", here.BestTime)
 	player:SetAttribute("OwnedChairs", ownedString(player, d))
@@ -1157,11 +1168,11 @@ local function enterWorld(player, worldId)
 	end
 end
 
--- Выдать награду и вернуть сообщение вида «+50 coins». Кому открыт следующий мир, монет достаётся больше (Packs)
+-- Выдать награду и вернуть сообщение вида «+50 coins». У кого кресло лучше, тому монет больше (Packs)
 local function giveReward(player, d, reward)
 	local parts: { any } = {}
 	if (reward.Coins or 0) > 0 then
-		local coins = reward.Coins * WORLDS[worldsOpen(player, d)].Packs
+		local coins = reward.Coins * packScale(player, d)
 		d.Coins += coins
 		table.insert(parts, { "+%s coins", fmt(coins) })
 	end

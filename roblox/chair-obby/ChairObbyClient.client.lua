@@ -76,6 +76,7 @@ local RU: { [string]: any } = {
 	["No tracks"] = "Нет треков",
 	["Checkpoint"] = "Чекпоинт",
 	["Lobby"] = "В лобби",
+	["Menu"] = "Меню",
 	["Coins"] = "Монеты",
 	["Robux Shop"] = "Донат",
 	["Language"] = "Язык",
@@ -146,12 +147,15 @@ local RU: { [string]: any } = {
 	-- Награды и подарки
 	["Day %s"] = "День %s",
 	["+ skip"] = "+ пропуск",
+	["+ 2 skips"] = "+ 2 пропуска",
+	["Better chair = bigger rewards!"] = "Чем лучше твоё кресло, тем больше награда!",
+	["Better chair = more coins in every pack!"] = "Чем лучше твоё кресло, тем больше монет в каждом наборе!",
 	["Skip ticket"] = "Пропуск",
 	["Claim reward"] = "Забрать награду",
 	["Next reward in %s"] = "Следующая через %s",
 	["Claim"] = "Забрать",
 	["Claimed"] = "Получено",
-	["Play longer to claim gifts. New ones tomorrow!"] = "Играй дольше и забирай подарки. Завтра будут новые!",
+	["Better chair = bigger gifts. New ones tomorrow!"] = "Чем лучше кресло, тем больше подарки. Завтра будут новые!",
 
 	-- Миры
 	["World %s"] = "Мир %s",
@@ -523,6 +527,7 @@ local ICONS = {
 		S(74, 34, 28, 28, 0.5, 0, P.orange), S(74, 72, 44, 40, 0.4, 0, P.orange),
 		S(38, 28, 36, 36, 0.5, 0, P.blue), S(38, 74, 60, 46, 0.4, 0, P.blue),
 	},
+	menu = { S(50, 24, 78, 19, 0.5, 0, P.blue), S(50, 50, 78, 19, 0.5, 0, P.gold), S(50, 76, 78, 19, 0.5, 0, P.green) },
 	flag = {
 		S(28, 91, 34, 11, 0.5, 0, P.metal), S(28, 50, 9, 82, 0.5, 0, P.wood),
 		S(60, 31, 58, 40, 0.22, -4, P.green),
@@ -766,7 +771,9 @@ local CENTER = Vector2.new(0.5, 0.5)
 local camera = Workspace.CurrentCamera
 local autoScales = {}
 local function updateScales()
-	local v = camera.ViewportSize
+	-- размер места без вырезов камеры: на телефоне оно уже экрана, иначе широкое окно обрежется по краям
+	local v = gui.AbsoluteSize
+	if v.X < 1 or v.Y < 1 then v = camera.ViewportSize end
 	for _, a in ipairs(autoScales) do
 		a.scale.Scale = math.clamp(math.min(v.Y / a.height, v.X / a.width), a.min, a.max)
 	end
@@ -951,18 +958,88 @@ local dailyNumber = label(dailyUI.icon, {
 ----------------------------------------------------------------
 -- Слева: магазин, кресла, миры, музыка; на трассе ещё чекпоинт и лобби
 ----------------------------------------------------------------
-local leftCluster = cluster("Left", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, -28), UDim2.fromOffset(222, 320))
-local shopUI = iconButton(leftCluster, "cart", "Shop", 54, 50)
-local chairsUI = iconButton(leftCluster, "chair", "Chairs", 166, 50)
-local worldsUI = iconButton(leftCluster, "globe", "Worlds", 54, 160)
-local musicUI = iconButton(leftCluster, "music", "Music", 166, 160)
-local checkpointUI = iconButton(leftCluster, "flag", "Checkpoint", 54, 270)
-local lobbyUI = iconButton(leftCluster, "house", "Lobby", 166, 270)
+-- На телефоне левый нижний угол (40% ширины и две трети высоты) занимает джойстик Roblox. Кнопка, которая там стоит,
+-- забирает палец себе, и кресло не едет. Поэтому на телефоне всё, что нажимается, стоит выше: «Меню» и «Магазин»
+-- в один ряд, а остальные кнопки выезжают из «Меню» вбок.
+local touch = UserInputService.TouchEnabled
+local menu = { items = {} }
+local leftCluster = touch and cluster("Left", Vector2.new(0, 0), UDim2.fromOffset(10, 60), UDim2.fromOffset(222, 100))
+	or cluster("Left", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, -28), UDim2.fromOffset(222, 320))
+leftCluster.ZIndex = 5
+local shopUI = iconButton(leftCluster, "cart", "Shop", touch and 166 or 54, 50)
+if touch then
+	menu.ui = iconButton(leftCluster, "menu", "Menu", 54, 50)
+	menu.panel = make("Frame", {
+		Name = "MenuPanel", Position = UDim2.fromOffset(222, 0), Size = UDim2.fromOffset(456, 98), BackgroundColor3 = WHITE,
+		Active = true, Visible = false, ClipsDescendants = false,
+	}, leftCluster)
+	round(menu.panel, 22)
+	outline(menu.panel, 4, INK, true)
+	gradient(menu.panel, { rgb(236, 246, 255), rgb(186, 212, 250) })
+	menu.spring = make("UIScale", {}, menu.panel)
+end
+local function leftButton(iconName, caption, x, y)
+	if not touch then return iconButton(leftCluster, iconName, caption, x, y) end
+	local b = iconButton(menu.panel, iconName, caption, 0, 54, 58)
+	b.button.Size = UDim2.fromOffset(86, 92)
+	table.insert(menu.items, b)
+	return b
+end
+local chairsUI = leftButton("chair", "Chairs", 166, 50)
+local worldsUI = leftButton("globe", "Worlds", 54, 160)
+local musicUI = leftButton("music", "Music", 166, 160)
+local checkpointUI = leftButton("flag", "Checkpoint", 54, 270)
+local lobbyUI = leftButton("house", "Lobby", 166, 270)
+function menu.close()
+	if not menu.opened then return end
+	menu.opened = nil
+	tween(menu.ui.icon, { Rotation = 0 }, 0.2)
+	menu.panel.Visible = false
+end
+function menu.open()
+	local x = 10
+	for _, b in ipairs(menu.items) do -- в лобби нет «Чекпоинта» и «В лобби», полоса короче
+		if b.button.Visible then
+			b.button.Position = UDim2.fromOffset(x + 43, 54)
+			x += 88
+		end
+	end
+	menu.panel.Size = UDim2.fromOffset(x + 8, 98)
+	menu.panel.Visible = true
+	menu.spring.Scale = 0.8
+	tween(menu.spring, { Scale = 1 }, 0.25, Enum.EasingStyle.Back)
+	tween(menu.ui.icon, { Rotation = 90 }, 0.2)
+	local my = {}
+	menu.opened = my
+	-- сворачивается само: поехал дальше или 8 секунд ничего не выбирал
+	task.spawn(function()
+		local wasMoving, untilTime = true, os.clock() + 8
+		while menu.opened == my do
+			local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			local moving = hum ~= nil and hum.MoveDirection.Magnitude > 0.1
+			if (moving and not wasMoving) or os.clock() > untilTime then menu.close() end
+			wasMoving = moving
+			task.wait(0.1)
+		end
+	end)
+end
+if touch then
+	menu.ui.button.Activated:Connect(function()
+		if menu.opened then menu.close() else menu.open() end
+	end)
+	for _, b in ipairs(menu.items) do
+		if b ~= musicUI then b.button.Activated:Connect(menu.close) end
+	end
+	-- нажал мимо меню — тоже сворачивается
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not processed and input.UserInputType == Enum.UserInputType.Touch then menu.close() end
+	end)
+end
 local musicButton = musicUI.button
 local checkpointButton = checkpointUI.button
 
-local musicOffIcon = drawIcon(musicUI.button, "music_off", 72, {
-	AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 36), Visible = false, ZIndex = 2,
+local musicOffIcon = drawIcon(musicUI.button, "music_off", touch and 58 or 72, {
+	AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, touch and 29 or 36), Visible = false, ZIndex = 2,
 })
 -- вид кнопки музыки: "on", "off" или "none" (треки не добавлены)
 local function setMusicLook(state)
@@ -974,7 +1051,10 @@ end
 ----------------------------------------------------------------
 -- Внизу слева кубки и монеты, внизу справа секундомер и рекорд
 ----------------------------------------------------------------
-local statsCluster = cluster("Stats", Vector2.new(0, 1), UDim2.new(0, 14, 1, -12), UDim2.fromOffset(300, 156))
+-- (на телефоне монеты, кубки и цель стоят сверху, под полосой прогресса: внизу слева джойстик)
+local statsCluster = touch and make("Frame", {
+	Name = "Stats", Position = UDim2.fromOffset(-64, 88), Size = UDim2.fromOffset(300, 90), BackgroundTransparency = 1,
+}, topCluster) or cluster("Stats", Vector2.new(0, 1), UDim2.new(0, 14, 1, -12), UDim2.fromOffset(300, 156))
 -- мягкая тень под числом, тает вправо
 local function softShade(parent, props, from, to)
 	local f = make("Frame", { BackgroundColor3 = INK, BorderSizePixel = 0 }, nil)
@@ -1000,7 +1080,12 @@ local function statRow(iconName, y, colors)
 	return row, value, make("UIScale", {}, icon)
 end
 local cupRow, cupsValue, cupsScale = statRow("trophy", 0, { rgb(255, 225, 120), rgb(255, 165, 45) })
-local coinRow, coinsValue, coinsScale = statRow("coin", 62, { rgb(255, 250, 150), rgb(255, 215, 60) })
+local coinRow, coinsValue, coinsScale = statRow("coin", touch and 0 or 62, { rgb(255, 250, 150), rgb(255, 215, 60) })
+if touch then
+	cupRow.Position = UDim2.fromOffset(250, 0)
+	cupRow.Size = UDim2.fromOffset(130, 58)
+	cupRow:FindFirstChildOfClass("Frame").Visible = false -- тень тут не нужна: рядом секундомер
+end
 
 -- «+» рядом с монетами открывает окно «Донат»
 local plusButton = make("TextButton", {
@@ -1014,7 +1099,7 @@ drawIcon(plusButton, "plus", 18, { AnchorPoint = CENTER, Position = UDim2.fromSc
 
 -- Ближайшая цель: сколько накоплено на следующее кресло
 local goalButton = make("TextButton", {
-	Position = UDim2.fromOffset(30, 127), Size = UDim2.fromOffset(212, 26), BackgroundColor3 = WHITE,
+	Position = UDim2.fromOffset(30, touch and 61 or 127), Size = UDim2.fromOffset(212, 26), BackgroundColor3 = WHITE,
 	AutoButtonColor = false, Text = "", Visible = false,
 }, statsCluster)
 round(goalButton)
@@ -1042,7 +1127,6 @@ label(x2UI.icon, {
 	Font = FONT_NUM, TextSize = 38, TextColor3 = rgb(190, 255, 110), Text = X2_TEXT, ZIndex = 6,
 }, 4)
 
-local touch = UserInputService.TouchEnabled
 local timerCluster = cluster("Timer", Vector2.new(1, 1), UDim2.new(1, -16, 1, -12), UDim2.fromOffset(300, 84))
 if touch then
 	-- на телефоне справа внизу кнопка прыжка, поэтому время стоит под полосой прогресса
@@ -1065,7 +1149,7 @@ local function floater(row, textValue, color)
 		Size = UDim2.fromOffset(160, 34), Position = UDim2.fromOffset(150, 6), TextSize = 30, Font = FONT_NUM,
 		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = color, Text = textValue, ZIndex = 4,
 	})
-	tween(f, { Position = UDim2.fromOffset(150, -44), TextTransparency = 1 }, 1.2)
+	tween(f, { Position = UDim2.fromOffset(150, touch and 90 or -44), TextTransparency = 1 }, 1.2) -- на телефоне вниз: сверху кнопки
 	tween(f:FindFirstChildOfClass("UIStroke"), { Transparency = 1 }, 1.2)
 	task.delay(1.3, function()
 		f:Destroy()
@@ -1103,6 +1187,10 @@ local updateCups = counter(cupsValue, cupsScale, cupRow, "Wins", rgb(255, 205, 9
 ----------------------------------------------------------------
 local toastCluster = cluster("Toast", Vector2.new(0, 1), UDim2.new(0, 14, 1, -12), UDim2.fromOffset(320, 222))
 toastCluster.ZIndex = 15 -- видно и поверх открытого окна
+if touch then -- внизу слева большой палец закрыл бы надпись
+	toastCluster.AnchorPoint = Vector2.new(0, 0)
+	toastCluster.Position = UDim2.new(0, 14, 0.34, 4)
+end
 local toast = make("Frame", {
 	Size = UDim2.new(1, 0, 0, 54), Position = UDim2.fromOffset(-460, 0), BackgroundColor3 = WHITE, Visible = false,
 }, toastCluster)
@@ -1344,14 +1432,14 @@ local CARD_DONE = { rgb(214, 245, 205), rgb(170, 226, 165) }
 local CARD_OFF = { rgb(214, 218, 230), rgb(180, 185, 204) }
 
 -- «+50» и «+1 пропуск» под картинкой награды
--- PackScale: кому открыт следующий мир, тому в подарках и наборах больше монет (WORLDS.Packs на сервере)
+-- PackScale: чем лучше кресло игрока, тем больше монет в наградах и наборах (CHAIRS.Packs на сервере)
 local function packCoins(coins)
 	return coins * (player:GetAttribute("PackScale") or 1)
 end
 local function rewardText(cfg)
 	local coins, skips = packCoins(cfg:GetAttribute("Coins") or 0), cfg:GetAttribute("Skips") or 0
 	if coins > 0 and skips > 0 then
-		return fmt(coins) .. "\n+ skip"
+		return fmt(coins) .. (skips == 2 and "\n+ 2 skips" or "\n+ skip")
 	elseif skips > 0 then
 		return "Skip ticket"
 	end
@@ -1927,7 +2015,8 @@ for i, item in ipairs(robuxItems) do
 end
 label(donateWindow.body, {
 	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 10), Size = UDim2.new(1, 0, 0, 22), TextSize = 16, TextColor3 = INK,
-	Text = "Studio test mode: items are free until they have an ID", Visible = robuxItems[1] ~= nil and robuxItems[1].Test,
+	Text = robuxItems[1] ~= nil and robuxItems[1].Test and "Studio test mode: items are free until they have an ID"
+		or "Better chair = more coins in every pack!",
 }, 0)
 
 local function updateDonate()
@@ -1974,7 +2063,7 @@ end
 ----------------------------------------------------------------
 -- Ежедневная награда
 ----------------------------------------------------------------
-local dailyWindow = makeWindow("Daily", "calendar", 860, 330, PALETTE.red)
+local dailyWindow = makeWindow("Daily", "calendar", 860, 364, PALETTE.red)
 label(dailyWindow.icon, {
 	AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.64), Size = UDim2.fromScale(1, 0.5),
 	Font = FONT_NUM, TextSize = 46, TextColor3 = INK, Text = "7", ZIndex = 5,
@@ -1985,14 +2074,19 @@ do
 	for i, cfg in ipairs(sortedList("DailyRewards")) do
 		local c, grad = card(row, i, 104, CARD)
 		label(c, { Position = UDim2.fromOffset(0, 8), Size = UDim2.new(1, 0, 0, 24), TextSize = 21, Text = "Day " .. i })
-		drawIcon(c, rewardIcon(cfg), 64, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 76) })
+		-- чем ближе к седьмому дню, тем богаче картинка: монета, мешок, сундук
+		local picture = i == 7 and "coins3" or (i >= 5 and "coins2" or rewardIcon(cfg))
+		drawIcon(c, picture, i == 7 and 76 or 64, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, 76) })
 		local amount = label(c, {
-			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -4, 0, 46), TextSize = 18,
+			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -4, 0, 46), TextSize = i == 7 and 16 or 18,
 		})
 		local done = drawIcon(c, "check", 58, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 14, 0, 88), Visible = false, ZIndex = 4 })
 		dailyCards[i] = { gradient = grad, done = done, cfg = cfg, amount = amount }
 	end
 end
+label(dailyWindow.body, {
+	Position = UDim2.fromOffset(0, 188), Size = UDim2.new(1, 0, 0, 26), TextSize = 19, Text = "Better chair = bigger rewards!",
+})
 local dailyButton = pillButton(dailyWindow.body, {
 	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 2), Size = UDim2.fromOffset(420, 56),
 }, PALETTE.green, 26)
@@ -2045,7 +2139,7 @@ do
 end
 label(giftWindow.body, {
 	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 4), Size = UDim2.new(1, 0, 0, 28), TextSize = 21,
-	Text = "Play longer to claim gifts. New ones tomorrow!",
+	Text = "Better chair = bigger gifts. New ones tomorrow!",
 })
 
 local function updateGifts()
@@ -2270,6 +2364,7 @@ updateDaily()
 updateGifts()
 
 camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScales)
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScales)
 updateScales()
 
 ----------------------------------------------------------------
@@ -2367,6 +2462,10 @@ do
 			shownStage = stage + world * 1000
 			local zone = math.min(math.ceil(total / ZONE_LENGTH), stage // ZONE_LENGTH + 1)
 			setText(progressText, { "Zone %d  ·  Stage %d of %d", zone, stage, total })
+		end
+		if menu.lobby ~= inLobby then
+			menu.lobby = inLobby
+			menu.close()
 		end
 		checkpointUI.button.Visible = not inLobby
 		lobbyUI.button.Visible = not inLobby
