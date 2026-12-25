@@ -43,13 +43,14 @@ local CONFIG = {
 
 	-- ЗВУК. ID берутся из Toolbox: вкладка Creator Store, категория Audio,
 	-- правый клик по звуку -> Copy Asset ID. Вставь число вместо 0.
-	MusicIds = { 1839746621, 114567203046131 }, -- фоновая музыка: до нескольких треков, играют по очереди
+	MusicIds = { 1839746621, 114567203046131, 1837467464 }, -- фоновая музыка: до нескольких треков, играют по очереди
 	RollSoundId = 0,               -- звук колёсиков; 0 = встроенный шорох Roblox
 }
 
 -- Ежедневная награда: 7 дней подряд, потом по кругу. Пропустил день — начинаешь с первого.
 -- Coins = монеты для новичка, Skips = пропуски этапов. Монеты умножаются на Packs лучшего кресла игрока (таблица CHAIRS):
--- за неделю выходит примерно полцены следующего кресла, поэтому награда не мелочь ни в начале, ни в конце.
+-- неделя наград — это примерно 3-4 прохождения своей зоны, то есть около одного следующего кресла. Кто играет, тот
+-- зарабатывает столько же за один вечер, поэтому награда приятная, но игру не заменяет.
 local DAILY_REWARDS = {
 	{ Coins = 200 },
 	{ Coins = 500 },
@@ -8929,71 +8930,75 @@ end
 ----------------------------------------------------------------
 -- ЗВУК: фоновая музыка, шорох колёсиков вместо шагов
 ----------------------------------------------------------------
-local MUSIC_VOLUME = 0.35
 local ROLL_VOLUME = 0.6
 
-local musicIds = {}
+-- Песни играют по кругу, у каждой свой Sound. Закончилась ли песня, проверяем по тому, движется ли TimePosition:
+-- событие Ended приходит не всегда, а IsPaused у закончившейся песни тоже true, верить ему нельзя
+local jukebox = { songs = {}, index = 0, on = true, position = 0, movedAt = 0 }
 for id in string.gmatch(ReplicatedStorage:GetAttribute("MusicIds") or "", "[^,]+") do
-	table.insert(musicIds, id)
+	local song = Instance.new("Sound")
+	song.Name = "BackgroundMusic" .. #jukebox.songs + 1
+	song.SoundId = "rbxassetid://" .. id
+	song.Volume = 0.35
+	song.Parent = SoundService -- загружается заранее, пока играет предыдущая
+	table.insert(jukebox.songs, song)
 end
-
-local music = Instance.new("Sound")
-music.Name = "BackgroundMusic"
-music.Volume = MUSIC_VOLUME
-music.Looped = #musicIds == 1
-music.Parent = SoundService
-local musicIndex = 0
-local musicOn = true
-local trackStarted = 0
-
-local function playNextTrack()
-	if #musicIds == 0 or not musicOn then return end
-	musicIndex = musicIndex % #musicIds + 1
-	music.SoundId = "rbxassetid://" .. musicIds[musicIndex]
-	music.TimePosition = 0
-	music:Play()
-	trackStarted = os.clock()
+function jukebox.watch() -- начать отсчёт заново
+	jukebox.position, jukebox.movedAt = jukebox.songs[jukebox.index].TimePosition, os.clock()
 end
-music.Ended:Connect(playNextTrack)
-playNextTrack()
-
--- Запасная проверка раз в секунду: событие «трек закончился» иногда не приходит,
--- тогда сами ставим следующий трек
-task.spawn(function()
-	while true do
-		task.wait(1)
-		if musicOn and #musicIds > 1 and os.clock() - trackStarted > 3 then
-			local finished = not music.IsPlaying and not music.IsPaused
-			local atEnd = music.TimeLength > 0 and music.TimePosition >= music.TimeLength - 0.2
-			if finished or atEnd then
-				playNextTrack()
+function jukebox.next()
+	local old = jukebox.songs[jukebox.index]
+	if old then old:Stop() end
+	jukebox.index = jukebox.index % #jukebox.songs + 1
+	local song = jukebox.songs[jukebox.index]
+	song.TimePosition = 0
+	song:Play()
+	jukebox.watch()
+end
+if #jukebox.songs > 0 then
+	for i, song in ipairs(jukebox.songs) do
+		song.Ended:Connect(function()
+			if jukebox.on and jukebox.index == i then jukebox.next() end
+		end)
+	end
+	jukebox.next()
+	task.spawn(function()
+		local checkedAt = os.clock()
+		while true do
+			task.wait(0.5)
+			local now, song = os.clock(), jukebox.songs[jukebox.index]
+			if now - checkedAt > 3 then jukebox.watch() end -- игра была свёрнута: песня не виновата, что стояла
+			checkedAt = now
+			if jukebox.on then
+				if song.TimePosition > jukebox.position then
+					jukebox.watch()
+				elseif now - jukebox.movedAt > (song.IsLoaded and 2 or 15) then
+					jukebox.next() -- закончилась или не загрузилась: ставим следующую
+				end
 			end
 		end
-	end
-end)
+	end)
+end
 
 local function updateMusicButton()
-	setMusicLook(#musicIds == 0 and "none" or (musicOn and "on" or "off"))
-	musicToggle.set(#musicIds > 0 and musicOn)
+	setMusicLook(#jukebox.songs == 0 and "none" or (jukebox.on and "on" or "off"))
+	musicToggle.set(#jukebox.songs > 0 and jukebox.on)
 end
 updateMusicButton()
 
 local function toggleMusic()
-	if #musicIds == 0 then
+	local song = jukebox.songs[jukebox.index]
+	if not song then
 		showToast("No music added yet", "bad")
 		return
 	end
-	musicOn = not musicOn
+	jukebox.on = not jukebox.on
 	updateMusicButton()
-	if musicOn then
-		if music.IsPaused then
-			music:Resume()
-			trackStarted = os.clock()
-		else
-			playNextTrack()
-		end
+	if jukebox.on then
+		song:Resume()
+		jukebox.watch()
 	else
-		music:Pause()
+		song:Pause()
 	end
 end
 musicButton.Activated:Connect(toggleMusic)
